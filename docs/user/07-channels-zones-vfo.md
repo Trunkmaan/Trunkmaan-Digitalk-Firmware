@@ -448,6 +448,15 @@ squelch and the group (when a contact has that group; else group 1).
 - Scan stops on NXDN channels and holds on a call you would hear there, at a rate the radio can receive. Dual watch
   takes one as A or B.
 
+### The talk permit tone on P25 and NXDN
+
+When you press **PTT** on a P25 or NXDN channel, the radio plays two short beeps first and transmits once they have
+ended. Start talking after the beeps: nothing you say during them is sent. On a P25 trunked channel the beeps come when
+the system gives you a voice channel. Let go of **PTT** during the beeps and nothing is transmitted.
+
+Turn the beeps off in **Settings > Sound > Talk permit tone**, the same switch as for DMR. With them off, the radio
+transmits as soon as you press **PTT**.
+
 ### Leaving the VFO
 
 Press **OK**, **4**, then **OK** on the VFO row again ("Back to channels"). Or pick a zone or channel. A **VFO/MR** key

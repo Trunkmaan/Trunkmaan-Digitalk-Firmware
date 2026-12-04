@@ -198,7 +198,8 @@ the memory P25 keeps for itself (one engine runs at a time).
 | No codec on a board that needs one | running | refused, `TXDENY_NO_CODEC` |
 | Leaving NXDN, a retune | stopped, started again on the new frequency | |
 
-Transmit timing, the time-out and the release follow P25's (one table of operations per air mode, `radio_air.h`).
+Transmit timing, the time-out and the release follow P25's (one table of operations per air mode, `radio_air.h`), and
+so does the talk permit before keying ([radio-features.md](radio-features.md) 4).
 Settings sent while transmitting take effect when the transmission ends; a rate change starts the engine over.
 
 ### 6.1 Selecting it

@@ -954,6 +954,16 @@ static void start(void)
 	radio_sm_init(&sm, now);
 }
 
+#if CONFIG_AIR
+// The talk permit (Settings > Sound > Talk permit tone): on an air mode it delays the key-up until the tone has played
+static void talk_permit_set(bool on)
+{
+	radio_settings_t s = sm.set;
+	s.talk_permit = on;
+	radio_sm_set_settings(&sm, &s, now);
+}
+#endif
+
 static void test_startup(void)
 {
 	setup_codeplug();
@@ -7607,11 +7617,13 @@ static void setup_codeplug_p25(void)
 }
 
 // The radio's settings back to the defaults (they are RAM only and outlive radio_sm_init here)
+// The air mode tests key at PTT: the permit is off for them (test_air_permit has it on)
 static void p25_defaults(void)
 {
 	radio_p25_settings_t s = { .rx_nac = P25_NAC_DEFAULT, .tx_nac = P25_NAC_DEFAULT, .talkaround = RADIO_P25_TA_AUTO,
 				   .tx_dst = 1 };
 	radio_req_p25_settings(&s);
+	talk_permit_set(false);
 }
 
 static void test_p25_rx(void)
@@ -9410,6 +9422,92 @@ static const radio_nxdn_settings_t nxdn_default_set = { .rate9600 = true, .rx_ra
 static void nxdn_defaults(void)
 {
 	radio_req_nxdn_settings(&nxdn_default_set);
+	talk_permit_set(false);	// (as p25_defaults)
+}
+
+// The talk permit on an air mode: PTT plays the tone while the radio still receives; the transmitter keys and the
+// engine begins (so the protocol carries audio) only once the tone has played out. Released during it: nothing keyed.
+// The setting off, or a tone that never starts: keyed at once
+static void air_permit_check(void)
+{
+	beep_stats_t b0, b1;
+	int tx0 = hw.tx_calls;
+	uint32_t begins0 = fair[0].begins;
+
+	talk_permit_set(true);
+	aud.feed = true;	// the audio callback runs, so the tone plays out
+	run(100);
+	beep_get_stats(&b0);
+	req(RREQ_PTT, 1);
+	beep_get_stats(&b1);
+	CHECK(b1.last == BEEP_TX_PERMIT && b1.played == b0.played + 1);
+	CHECK(sm.air_permit && sm.view.state != RS_TX && hw.tx_calls == tx0 && !hw.keyed && fair[0].begins == begins0);
+	uint32_t t0 = now, keyed_ms = 0;
+	bool busy_at_key = true;
+	for (int i = 0; i < 200 && keyed_ms == 0; i++) {
+		run(5);
+		if (hw.tx_calls != tx0) {
+			keyed_ms = now - t0;
+			busy_at_key = beep_busy();
+		}
+		CHECK(hw.tx_calls != tx0 || fair[0].begins == begins0);	// the engine never begins before the key-up
+	}
+	// Keyed after the whole pattern (1600 Hz 50 ms, 40 ms gap, 50 ms), with nothing of it left to play
+	CHECK(keyed_ms >= 140 && keyed_ms < 400 && !busy_at_key);	// (400 ms: the longest wait, for a stalled path)
+	CHECK(sm.view.state == RS_TX && hw.keyed && fair[0].begins == begins0 + 1 && !sm.air_permit);
+	req(RREQ_PTT, 0);
+	run(600);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
+
+	// Released during the tone: nothing keyed, nothing begun, back to receive
+	tx0 = hw.tx_calls;
+	begins0 = fair[0].begins;
+	req(RREQ_PTT, 1);
+	run(40);
+	CHECK(sm.air_permit && hw.tx_calls == tx0);
+	req(RREQ_PTT, 0);
+	CHECK(!sm.air_permit);
+	run(600);
+	CHECK(sm.view.state == RS_IDLE && hw.tx_calls == tx0 && !hw.keyed && fair[0].begins == begins0);
+
+	// The setting off: no tone, keyed at PTT
+	talk_permit_set(false);
+	beep_get_stats(&b0);
+	req(RREQ_PTT, 1);
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played && !sm.air_permit && sm.view.state == RS_TX && hw.tx_calls == tx0 + 1);
+	req(RREQ_PTT, 0);
+	run(600);
+
+	// A no-beep channel: none either
+	talk_permit_set(true);
+	sm.view.ch.no_beep = true;
+	req(RREQ_PTT, 1);
+	CHECK(!sm.air_permit && sm.view.state == RS_TX && hw.tx_calls == tx0 + 2);
+	req(RREQ_PTT, 0);
+	run(600);
+	sm.view.ch.no_beep = false;
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
+	aud.feed = false;
+}
+
+static void test_air_permit(void)
+{
+#if CONFIG_P25
+	setup_codeplug_p25();
+	start();
+	p25_defaults();
+	req(RREQ_ZONE_POS, 2);
+	CHECK(sm.view.ch.mode == RADIO_MODE_P25);
+	air_permit_check();
+#endif
+
+	setup_codeplug_nxdn();
+	start();
+	nxdn_defaults();
+	req(RREQ_ZONE_POS, 2);
+	CHECK(sm.view.ch.mode == RADIO_MODE_NXDN);
+	air_permit_check();
 }
 
 static void test_nxdn_rx(void)
@@ -10309,6 +10407,7 @@ static void test_nxdn(void)
 {
 	test_nxdn_rx();
 	test_nxdn_tx();
+	test_air_permit();
 #if CONFIG_NXDN_SCRAMBLER
 	test_nxdn_system();
 #endif

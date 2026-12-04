@@ -382,6 +382,9 @@ typedef struct {
 	// An air-framed mode (P25, NXDN; radio_air.h)
 	bool air_tx;			// a transmission runs in the engine (from prepare until it is done and cleared)
 	bool air_keyed;			// board.radio->tx() keyed for it (until tx_off)
+	bool air_permit;		// the talk permit plays before keying: air_permit_tick keys once it has ended
+	uint32_t air_permit_ms;		// when it began
+	uint32_t air_permit_hz;		// the frequency it keys on then
 #endif
 #if CONFIG_P25
 #if CONFIG_P25_TRUNK
