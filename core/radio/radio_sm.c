@@ -6988,13 +6988,26 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
 
 // The talk permit on an air mode: the tone plays on the speaker while the radio still receives, and the transmitter
 // keys and the engine starts only once the tone and the board's buffers have played out. The engine isn't running a
-// transmission until then, so the protocol carries no microphone audio before the tone has ended. The same switch as
-// DMR's (Settings > Sound > Talk permit tone); a no-beep channel has none
-#define AIR_PERMIT_MAX_MS	400u	// the longest the key-up waits for the tone (an audio path that stalled)
+// transmission until then, so the protocol carries no microphone audio before the tone has ended. It follows DMR's
+// permit settings: the DMR start tone (Settings > Signaling tones) set to the speaker plays its chain instead of the
+// standard permit; left at the default, Settings > Sound > Talk permit tone turns it on or off. Nothing goes on air
+// (there is no transmission to carry it yet); a no-beep channel has none
+#define AIR_PERMIT_MAX_MS	(SIG_MAX_MS + 100u)	// the longest the key-up waits: the longest chain, then a stalled path
+
+static uint8_t air_permit_out(const radio_sm_t *sm)
+{
+#if CONFIG_SIG_TONES
+	return sm->set.sig_dmr[SIG_EV_BEGIN];	// (sig_out reads FM's on a channel that isn't DMR)
+#else
+	(void)sm;
+	return SIG_OUT_DEFAULT;
+#endif
+}
 
 static bool air_permit_on(const radio_sm_t *sm)
 {
-	return CONFIG_BEEP && sm->set.talk_permit && !sm->view.ch.no_beep;
+	uint8_t out = air_permit_out(sm);
+	return CONFIG_BEEP && !sm->view.ch.no_beep && (out == SIG_OUT_DEFAULT ? sm->set.talk_permit : sig_out_local(out));
 }
 
 // PTT on an air mode's channel, or a trunked grant, tx_check passed: the permit first when it is on, else keyed now.
@@ -7004,7 +7017,11 @@ static void air_talk(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
 	const radio_air_ops_t *o = air_ops(sm);
 
 	if (air_permit_on(sm) && o->running() && (o->no_tx == NULL || !o->no_tx())) {
-		beep(sm, BEEP_TX_PERMIT);
+		if (air_permit_out(sm) == SIG_OUT_DEFAULT) {
+			beep(sm, BEEP_TX_PERMIT);
+		} else {
+			sig_local(sm, SIG_EV_BEGIN);	// the chain set in Settings > Signaling tones
+		}
 		if (permit_busy()) {
 			sm->air_permit = true;
 			sm->air_permit_ms = now_ms;

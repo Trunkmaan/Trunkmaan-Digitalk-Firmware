@@ -457,6 +457,10 @@ the system gives you a voice channel. Let go of **PTT** during the beeps and not
 Turn the beeps off in **Settings > Sound > Talk permit tone**, the same switch as for DMR. With them off, the radio
 transmits as soon as you press **PTT**.
 
+To use your own tone instead, set **DMR start tone** in **Settings > Signaling tones** to **Speaker** and enter its
+steps ([Settings](17-settings.md)). P25 and NXDN then play those steps before transmitting, the same way. **DMR start
+tone** set to **Off** or **On air** gives P25 and NXDN no beeps.
+
 ### Leaving the VFO
 
 Press **OK**, **4**, then **OK** on the VFO row again ("Back to channels"). Or pick a zone or channel. A **VFO/MR** key

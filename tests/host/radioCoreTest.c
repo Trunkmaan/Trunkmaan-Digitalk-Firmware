@@ -9488,6 +9488,45 @@ static void air_permit_check(void)
 	run(600);
 	sm.view.ch.no_beep = false;
 	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
+#if CONFIG_SIG_TONES
+	// The DMR start tone set to the speaker: its chain is the permit (910 Hz 30, 20 off, 30, 20 off, 50: 150 ms), keyed
+	// after it; set off: no permit at all, whatever the talk permit switch says
+	radio_settings_t s = sm.set;
+	static const uint16_t hz[5] = { 910, 0, 910, 0, 910 };
+	static const uint8_t ms10[5] = { 3, 2, 3, 2, 5 };
+	memset(s.sig_hz[SIG_EV_BEGIN], 0, sizeof s.sig_hz[SIG_EV_BEGIN]);
+	memset(s.sig_ms[SIG_EV_BEGIN], 0, sizeof s.sig_ms[SIG_EV_BEGIN]);
+	memcpy(s.sig_hz[SIG_EV_BEGIN], hz, sizeof hz);
+	memcpy(s.sig_ms[SIG_EV_BEGIN], ms10, sizeof ms10);
+	s.sig_dmr[SIG_EV_BEGIN] = SIG_OUT_LOCAL;
+	radio_sm_set_settings(&sm, &s, now);
+	tx0 = hw.tx_calls;
+	beep_get_stats(&b0);
+	req(RREQ_PTT, 1);
+	beep_get_stats(&b1);
+	CHECK(sm.air_permit && b1.played == b0.played + 1 && hw.tx_calls == tx0);
+	t0 = now;
+	keyed_ms = 0;
+	for (int i = 0; i < 300 && keyed_ms == 0; i++) {
+		run(5);
+		if (hw.tx_calls != tx0) {
+			keyed_ms = now - t0;
+			busy_at_key = beep_busy();
+		}
+	}
+	CHECK(keyed_ms >= 150 && keyed_ms < SIG_MAX_MS && !busy_at_key && sm.view.state == RS_TX);
+	req(RREQ_PTT, 0);
+	run(600);
+	s.sig_dmr[SIG_EV_BEGIN] = SIG_OUT_OFF;
+	radio_sm_set_settings(&sm, &s, now);
+	req(RREQ_PTT, 1);
+	CHECK(!sm.air_permit && sm.view.state == RS_TX && hw.tx_calls == tx0 + 2);
+	req(RREQ_PTT, 0);
+	run(600);
+	s.sig_dmr[SIG_EV_BEGIN] = SIG_OUT_DEFAULT;
+	radio_sm_set_settings(&sm, &s, now);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
+#endif
 	aud.feed = false;
 }
 
