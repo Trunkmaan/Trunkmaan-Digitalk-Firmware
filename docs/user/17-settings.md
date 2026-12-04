@@ -250,8 +250,11 @@ sound** (the permit beep at the start, the call end beep at the end and when idl
   before the radio transmits; Off or On air gives them no beeps; Default plays the talk permit beeps. Nothing goes on
   air for them ([P25 and NXDN](07-channels-zones-vfo.md#the-talk-permit-tone-on-p25-and-nxdn)).
 - On a radio that cannot beep while it transmits, the DMR start tone on the speaker plays just before the radio keys.
-  The FM start tone on the speaker comes from the radio's own tone sidetone where it has one: you hear the tone that
-  goes on air, as it goes. Without that, such a radio has no FM start tone on the speaker.
+- The FM start tone set to **Speaker** plays just before the radio keys, on every radio: the radio transmits once it
+  has ended, so your microphone never picks it up. Let go of **PTT** during it and nothing is sent. Set to **Speaker +
+  air**, you hear the tone that goes on air, as it goes, from the radio's own tone sidetone where it has one.
+- The steps of a start tone serve DMR and FM alike: a custom tone built for one plays on the other too. Set each
+  mode's output on its own.
 - Output Default always plays the radio's own tone, whatever the chain says: pick Speaker, On air or both to use it.
 
 ## Factory reset

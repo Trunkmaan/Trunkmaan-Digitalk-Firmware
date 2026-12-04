@@ -1748,6 +1748,23 @@ static void tx_timer(radio_sm_t *sm, uint32_t now_ms)
 	}
 }
 
+// A tone played before keying (DMR on a board with CAP_BEEP_NOT_ON_AIR, P25, NXDN, FM): the hold's minimum covers the
+// beep's start (beep_busy is true from beep_play on); the hold lasts while the beep plays or its audio is still in the
+// board's buffers, so none of it is left to reach the modulator
+#define PERMIT_HOLD_MIN_MS	40u
+// The longest a key-up waits for it (P25, NXDN, FM): the longest chain, then a stalled path
+#define PERMIT_WAIT_MAX_MS	(SIG_MAX_MS + 100u)
+
+static bool permit_busy(void)
+{
+#if CONFIG_BEEP
+	const hal_audio_t *a = board.audio;
+	return beep_busy() || (a != NULL && a->spk_pending != NULL && a->spk_pending());
+#else
+	return false;
+#endif
+}
+
 // --- DMR: the call stack on DMR channels (core/dmr/call), voice through core/dmr/ambe ---
 #if CONFIG_DMR
 static void add_name(radio_sm_t *sm, const contact_t *c)
@@ -1862,22 +1879,8 @@ static uint8_t hang_s(uint16_t ms, uint8_t dflt)
 	return (uint8_t)(s > 30u ? 30u : s);
 }
 
-// The talk permit before keying (CAP_BEEP_NOT_ON_AIR): the hold's minimum covers the beep's start (beep_busy is true
-// from beep_play on); the hold lasts while the beep plays or its audio is still in the board's buffers, so none of it
-// is left to reach the modulator
-#define PERMIT_HOLD_MIN_MS	40u
 // Longest our DMR end tone waits for the audio path to open after the transmission (the engine's last burst)
 #define DMR_END_WAIT_MS		400u
-
-static bool permit_busy(void)
-{
-#if CONFIG_BEEP
-	const hal_audio_t *a = board.audio;
-	return beep_busy() || (a != NULL && a->spk_pending != NULL && a->spk_pending());
-#else
-	return false;
-#endif
-}
 
 // Whether the DMR talk permit sounds on the speaker: the radio's own tone when the setting is the default (and the
 // talk permit is on), else the start of transmission tone's sequence when it is set to sound there
@@ -6992,7 +6995,6 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
 // permit settings: the DMR start tone (Settings > Signaling tones) set to the speaker plays its chain instead of the
 // standard permit; left at the default, Settings > Sound > Talk permit tone turns it on or off. Nothing goes on air
 // (there is no transmission to carry it yet); a no-beep channel has none
-#define AIR_PERMIT_MAX_MS	(SIG_MAX_MS + 100u)	// the longest the key-up waits: the longest chain, then a stalled path
 
 static uint8_t air_permit_out(const radio_sm_t *sm)
 {
@@ -7045,11 +7047,11 @@ static void air_permit_cancel(radio_sm_t *sm)
 #endif
 }
 
-// Every tick while the permit plays: keyed at its end, the hold at least PERMIT_HOLD_MIN_MS and at most AIR_PERMIT_MAX_MS
+// Every tick while the permit plays: keyed at its end, the hold at least PERMIT_HOLD_MIN_MS and at most PERMIT_WAIT_MAX_MS
 static void air_permit_tick(radio_sm_t *sm, uint32_t now_ms)
 {
 	uint32_t held = now_ms - sm->air_permit_ms;
-	if (held < PERMIT_HOLD_MIN_MS || (permit_busy() && held < AIR_PERMIT_MAX_MS)) {
+	if (held < PERMIT_HOLD_MIN_MS || (permit_busy() && held < PERMIT_WAIT_MAX_MS)) {
 		return;
 	}
 	sm->air_permit = false;
@@ -7246,6 +7248,70 @@ static void air_poll_tx(radio_sm_t *sm, uint32_t now_ms)
 }
 #endif
 
+// The FM start tone set to the speaker only plays before keying, as the talk permit does on P25 and NXDN: played as
+// the radio keys, the microphone hears it, and a board whose speaker samples share the modulator's path loses it or
+// sends it. The transmitter keys once the tone and the board's buffers have played out
+static bool fm_permit_off;	// the satellite arm keys at once: its tone goes out with the key-up
+
+static bool fm_permit_on(const radio_sm_t *sm)
+{
+	return !fm_permit_off && sig_local_on(sm, SIG_EV_BEGIN) && !sig_out_air(sig_out(sm, SIG_EV_BEGIN), SIG_EV_BEGIN);
+}
+
+// PTT on an FM channel, tx_check passed: key. played: the start tone already sounded before keying
+static void fm_key(radio_sm_t *sm, uint32_t now_ms, bool played)
+{
+	sm->view.state = RS_TX;		// speaker off, red LED on, before keying
+	sm->view.tx_auto = false;
+	sm->view.last_tx_ms = now_ms != 0 ? now_ms : 1;
+	sm->view.tx_deny = TXDENY_NONE;
+	sm->view.tx_elapsed_ms = 0;
+	sm->tx_start_ms = now_ms;
+	outputs(sm);
+	const channel_t *ch = &sm->view.ch;
+	if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &ch->tx_tone)) {
+		deny(sm, board_refusal());
+		return;
+	}
+#if CONFIG_NET_USRP
+	// The board ends the injection itself at tx_off() / rx()
+	const hal_audio_tap_t *tap = board.audio_tap;
+	if (sm->host_audio && !tap->fm_tx_inject(audio_mux_fm_pull, AUDIO_TAP_VOICE)) {
+		board.radio->tx_off();
+		deny(sm, TXDENY_MODE);
+		return;
+	}
+#endif
+	// The start of transmission tone on the speaker. CAP_BEEP_NOT_ON_AIR is about the DMR engine closing the audio path
+	// while it transmits; the FM transmitter doesn't, so the speaker copy plays on every board
+	bool side = false;
+#if CONFIG_FM_TX_TONES && CONFIG_SIG_TONES
+	side = !sm->host_audio && board.radio->tx_tone != NULL && lead_side(sm);	// the sidetone plays it
+#endif
+	if (!played && !side && sig_local_on(sm, SIG_EV_BEGIN)) {
+		sig_local(sm, SIG_EV_BEGIN);
+	}
+#if CONFIG_FM_TX_TONES && CONFIG_SIG_TONES
+	fm_lead_start(sm, now_ms);	// and on air
+#endif
+	changed(sm);
+}
+
+// Every tick while the FM start tone plays before keying: keyed at its end, the hold at least PERMIT_HOLD_MIN_MS and at
+// most PERMIT_WAIT_MAX_MS. PTT let go meanwhile cancels it (ptt_release)
+static void fm_permit_tick(radio_sm_t *sm, uint32_t now_ms)
+{
+	uint32_t held = now_ms - sm->fm_permit_ms;
+	if (held < PERMIT_HOLD_MIN_MS || (permit_busy() && held < PERMIT_WAIT_MAX_MS)) {
+		return;
+	}
+	sm->fm_permit = false;
+	if (sm->ptt && sm->view.ch.mode == RADIO_MODE_FM) {
+		fm_key(sm, now_ms, true);
+	}
+	changed(sm);
+}
+
 static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 {
 	if (sm->ptt) {
@@ -7357,39 +7423,18 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		return;
 	}
 #endif
-	sm->view.state = RS_TX;		// speaker off, red LED on, before keying
-	sm->view.tx_auto = false;
-	sm->view.last_tx_ms = now_ms != 0 ? now_ms : 1;
-	sm->view.tx_deny = TXDENY_NONE;
-	sm->view.tx_elapsed_ms = 0;
-	sm->tx_start_ms = now_ms;
-	outputs(sm);
-	const channel_t *ch = &sm->view.ch;
-	if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &ch->tx_tone)) {
-		deny(sm, board_refusal());
-		return;
-	}
-#if CONFIG_NET_USRP
-	// The board ends the injection itself at tx_off() / rx()
-	if (sm->host_audio && !tap->fm_tx_inject(audio_mux_fm_pull, AUDIO_TAP_VOICE)) {
-		board.radio->tx_off();
-		deny(sm, TXDENY_MODE);
-		return;
-	}
-#endif
-	// The start of transmission tone on the speaker. CAP_BEEP_NOT_ON_AIR is about the DMR engine closing the audio path
-	// while it transmits; the FM transmitter doesn't, so the speaker copy plays on every board
-	bool side = false;
-#if CONFIG_FM_TX_TONES && CONFIG_SIG_TONES
-	side = !sm->host_audio && board.radio->tx_tone != NULL && lead_side(sm);	// the sidetone plays it
-#endif
-	if (!side && sig_local_on(sm, SIG_EV_BEGIN)) {
+	if (fm_permit_on(sm)) {
 		sig_local(sm, SIG_EV_BEGIN);
+		if (permit_busy()) {
+			sm->fm_permit = true;
+			sm->fm_permit_ms = now_ms;
+			changed(sm);
+			return;
+		}	// not played (tone volume 0, no audio path): nothing to wait for
+		fm_key(sm, now_ms, true);
+		return;
 	}
-#if CONFIG_FM_TX_TONES && CONFIG_SIG_TONES
-	fm_lead_start(sm, now_ms);	// and on air
-#endif
-	changed(sm);
+	fm_key(sm, now_ms, false);
 }
 
 #if CONFIG_SATELLITE_TLE && CONFIG_FM_TX_TONES
@@ -7404,7 +7449,9 @@ static void satellite_arm(radio_sm_t *sm, uint32_t now_ms)
 	}
 	subtone_t normal_tone = sm->view.ch.tx_tone;
 	sm->view.ch.tx_tone = (subtone_t){ TONE_CTCSS, 744u };
+	fm_permit_off = true;	// keyed now, with the arming tone
 	ptt_down(sm, now_ms);
+	fm_permit_off = false;
 	sm->view.ch.tx_tone = normal_tone;
 	if (sm->view.state != RS_TX || !sm->ptt) {
 		ptt_release(sm, false, now_ms);
@@ -7427,6 +7474,11 @@ static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms)
 #endif
 	sm->ptt = false;
 	activity(sm, now_ms);
+	if (sm->fm_permit) {
+		sm->fm_permit = false;	// let go during the FM start tone: nothing was keyed
+		changed(sm);
+		return;
+	}
 	if (sm->host_audio) {
 		roger = false;		// the host sends its own audio, tones included
 	}
@@ -10669,6 +10721,9 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 #if RADIO_SM_CW
 	cw_service(sm, now_ms);
 #endif
+	if (sm->fm_permit) {
+		fm_permit_tick(sm, now_ms);
+	}
 #if CONFIG_DMR
 	if (sm->dmr_running) {
 		dmr_call_poll(now_ms);

@@ -4542,6 +4542,12 @@ static void set_sig_begin_local(radio_settings_t *s)
 {
 	s->sig_fm[SIG_EV_BEGIN] = SIG_OUT_LOCAL;
 }
+static void set_sig_begin_local_mt(radio_settings_t *s)
+{
+	static const uint16_t mt_hz[] = { 910, 0, 910, 0, 910 }, mt_ms[] = { 30, 20, 30, 20, 50 };
+	s->sig_fm[SIG_EV_BEGIN] = SIG_OUT_LOCAL;
+	sig_chain_put(s, SIG_EV_BEGIN, mt_hz, mt_ms, 5);
+}
 static void set_sig_begin_air(radio_settings_t *s)
 {
 	s->sig_fm[SIG_EV_BEGIN] = SIG_OUT_AIR;
@@ -4717,16 +4723,45 @@ static void test_sig_fm(void)
 	CHECK(sm.view.state == RS_TX && !sm.roger_lead);
 	req(RREQ_PTT, 0);
 
-	// The start of transmission tone on the speaker
+	// The start of transmission tone on the speaker only: it plays before the radio keys (the microphone would hear it,
+	// and a modem whose speaker samples share the modulator's path would lose it or send it), and the radio keys once it
+	// has played out: the standard permit, 140 ms
 	start();
 	settings(set_sig_begin_local);
 	beep_get_stats(&b0);
 	req(RREQ_PTT, 1);
 	run(50);
 	beep_get_stats(&b1);
-	CHECK(sm.view.state == RS_TX && b1.played == b0.played + 1);
+	CHECK(sm.view.state != RS_TX && sm.fm_permit && beep_busy() && b1.played == b0.played + 1);
+	uint32_t waited = 50;
+	while (sm.view.state != RS_TX && waited < 1000) {
+		run(5);
+		waited += 5;
+	}
+	beep_get_stats(&b1);
+	CHECK(sm.view.state == RS_TX && !sm.fm_permit && !beep_busy() && waited >= 140 && waited < 400);
+	CHECK(b1.played == b0.played + 1);	// not played again as it keys
 	req(RREQ_PTT, 0);
 	run(100);
+	// The Motorola-style chain (910 Hz: 30 on, 20 off, 30 on, 20 off, 50 on, 150 ms): keyed after it
+	start();
+	settings(set_sig_begin_local_mt);
+	req(RREQ_PTT, 1);
+	waited = 0;
+	while (sm.view.state != RS_TX && waited < 1000) {
+		run(5);
+		waited += 5;
+	}
+	CHECK(sm.view.state == RS_TX && !beep_busy() && waited >= 150 && waited < 400);
+	req(RREQ_PTT, 0);
+	run(100);
+	// Let go during the tone: never keyed
+	req(RREQ_PTT, 1);
+	run(50);
+	CHECK(sm.fm_permit && sm.view.state != RS_TX);
+	req(RREQ_PTT, 0);
+	run(500);
+	CHECK(!sm.fm_permit && sm.view.state != RS_TX);
 	// A board with a sidetone: speaker + air is the tone on air with the sidetone on, no beep and no wait, and the
 	// sidetone is off when the tone ends
 	hal_radio_t radio_side = fake_radio;
@@ -4757,14 +4792,14 @@ static void test_sig_fm(void)
 	req(RREQ_PTT, 0);
 	run(300);
 	board.radio = &fake_radio;
-	// ... and on a board whose DMR beeps can't sound on air too: that limit is the DMR engine's, FM keys no such gate
+	// ... and on a board whose DMR beeps can't sound on air too: the same tone before keying
 	uint32_t caps = board.caps;
 	board.caps |= CAP_BEEP_NOT_ON_AIR;
 	start();
 	settings(set_sig_begin_local);
 	beep_get_stats(&b0);
 	req(RREQ_PTT, 1);
-	run(50);
+	run(400);
 	beep_get_stats(&b1);
 	CHECK(sm.view.state == RS_TX && b1.played == b0.played + 1);
 	req(RREQ_PTT, 0);
