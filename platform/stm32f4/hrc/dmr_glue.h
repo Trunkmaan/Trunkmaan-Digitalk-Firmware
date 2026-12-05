@@ -53,6 +53,9 @@ typedef struct {
 	// (modem-hrc6000.md 10.6): the provider receives the profiles the correlator can't through the soft modem, and
 	// stm32_hrc_baseband is the board's receive tap
 	bool air_tap;
+	// With air_tap: every profile received through the FM copy, none through the correlator: on this board the chip's
+	// records with a sync detection don't hold the sync where the driver reads it (modem-hrc6000.md 10.6)
+	bool air_rx_copy;
 #endif
 	// Optional: a carrier on the channel now (hrc6000_dmr_ops_t.carrier), from the board's noise detector
 	bool (*carrier)(void);
