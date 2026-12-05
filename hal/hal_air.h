@@ -133,6 +133,11 @@ typedef struct {
 	uint32_t copy_restarts;	// the copy set up again after no half came for a while (a tap provider)
 	uint32_t lost_ms;	// ... the first since start-up or a stats reset: its uptime (0: none) and four words the
 	uint32_t lost_regs[4];	// platform took around the poll that found it, as its provider's spec lists them
+	// A correlator provider's receive: what turns its levels into symbols
+	uint32_t rearms;	// the correlator searched again after records without a sync
+	uint32_t gaps;		// chunks flagged AIR_CHUNK_GAP
+	int16_t level16;	// an outer symbol's level now, in the chip's counts x 16
+	int16_t offset16;	// the receive offset removed now (a carrier off frequency), same unit
 } air_rx_counts_t;
 
 // A tap provider receiving this long with no copy half (one comes every few tens of ms), in a session or for the

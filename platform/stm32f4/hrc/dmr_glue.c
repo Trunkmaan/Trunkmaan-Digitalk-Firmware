@@ -1136,7 +1136,9 @@ static bool air_rx_counts(air_rx_counts_t *c)
 	}
 	*c = (air_rx_counts_t){ .records = AIR->st.records, .synced = AIR->st.synced, .halves = AIR->st.halves,
 				.overruns = AIR->st.overruns + AIR->st.rx_overflow, .chunks = AIR->st.chunks,
-				.copy_restarts = AIR->st.copy_restarts, .lost_ms = air_lost.ms };
+				.copy_restarts = AIR->st.copy_restarts, .lost_ms = air_lost.ms,
+				.rearms = AIR->st.rearms, .gaps = AIR->st.gaps,
+				.level16 = AIR->rx_copy ? 0 : AIR->outer16, .offset16 = AIR->rx_copy ? 0 : AIR->dc16 };
 	memcpy(c->lost_regs, air_lost.regs, sizeof c->lost_regs);
 	unlock(NULL);
 	return true;
