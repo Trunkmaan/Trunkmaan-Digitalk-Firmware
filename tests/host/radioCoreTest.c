@@ -9533,6 +9533,11 @@ static void air_permit_check(void)
 static void test_air_permit(void)
 {
 #if CONFIG_P25
+#if CONFIG_IMBE
+	// A stream an earlier test left running: start() resets the fake audio under it, and a beep mixed into it
+	// would never play out
+	p25VoiceEnd();
+#endif
 	setup_codeplug_p25();
 	start();
 	p25_defaults();
