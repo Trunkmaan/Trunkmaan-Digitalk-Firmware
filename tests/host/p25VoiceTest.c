@@ -320,7 +320,12 @@ static void testTransmit(void)
 	p25VoiceGetStats(&s);
 	CHECK(s.tx_silent == 2 * STEADY_SETTLE + 2 && s.tx_mic_muted == 1, "gated: silent %u, muted %u", (unsigned)s.tx_silent,
 	      (unsigned)s.tx_mic_muted);
-	tx_blocks(1, 6000);
+	// After it the mic settles again, as at key-up (the board's path can move after a beep): a steady one at once.
+	// The encoder's analysis reaches a block back, so after two silent blocks the voice shows in the second frame
+	tx_blocks(STEADY_SETTLE + 2, 6000);
+	for (int i = 0; i < STEADY_SETTLE; i++)
+		CHECK(hk->tx_voice(f, NULL) && memcmp(f, imbe_silence, sizeof f) == 0, "settling after the gate %d", i);
+	CHECK(hk->tx_voice(f, NULL), "a frame after the settling");
 	CHECK(hk->tx_voice(f, NULL) && memcmp(f, imbe_silence, sizeof f) != 0, "the gate held after it went off");
 	// The mic gain: 6 dB up doubles what the encoder sees
 	p25VoiceTx(false);
@@ -528,22 +533,40 @@ static const int16_t keyup_real[6 * AUDIO_BLOCK_SAMPLES] = {
 // spike up to full scale in the first block, its tail into the next two): encoded and played back, the
 // transmission's start is as quiet as the rest. Before, the encoder's high-pass met the offset as a step, and the
 // tail as a slow ramp: a thump
-static int keyup_peak(int drift, bool real)
+// After a beep (after_beep): the mic at rest for AFTER_REST blocks, then the gate on for AFTER_GATE (the beep), then
+// the path moving as at key-up, the speaker's route going off
+#define AFTER_REST	3
+#define AFTER_GATE	2
+
+static bool gate_until;		// gate_some's blocks
+static int gate_block, gate_from, gate_to;
+static bool gate_some(void) { return gate_until && gate_block >= gate_from && gate_block < gate_to; }
+
+static int keyup_peak(int drift, bool real, bool after_beep)
 {
 	static uint8_t frames[KEYUP_BLOCKS][P25_IMBE_BYTES];
 	int n = 0, fed = 0, peak = 0;
 	uint32_t seed = 1;
 	p25_voice_stats_t s;
 
+	int skip = after_beep ? AFTER_REST + AFTER_GATE : 0;
+
 	begin();
+	gate_until = after_beep;
+	gate_from = AFTER_REST;
+	gate_to = AFTER_REST + AFTER_GATE;
+	p25VoiceSetMicGate(after_beep ? gate_some : NULL);
 	p25VoiceTx(true);
 	for (int b = 0; b < KEYUP_BLOCKS; b++) {
 		int16_t mic[AUDIO_BLOCK_SAMPLES], spk[AUDIO_BLOCK_SAMPLES];
+		gate_block = b;
 		for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
 			seed = seed * 1103515245u + 12345u;
 			int v = 2330 + (int)((seed >> 16) % 41) - 20;	// the rest level and a little hiss
-			int t = b * AUDIO_BLOCK_SAMPLES + i, nr = (int)(sizeof keyup_real / sizeof keyup_real[0]);
-			if (real && t < nr) {
+			int t = (b - skip) * AUDIO_BLOCK_SAMPLES + i, nr = (int)(sizeof keyup_real / sizeof keyup_real[0]);
+			if (t < 0) {
+				// at rest (before the beep, and the beep's blocks the gate mutes)
+			} else if (real && t < nr) {
 				v = keyup_real[t];
 			} else if (real) {
 				v += (int)((keyup_real[nr - 1] - 2330) * exp(-(t - nr) / 260.0));	// the rest of its drift back
@@ -558,6 +581,7 @@ static int keyup_peak(int drift, bool real)
 			n++;
 	}
 	p25VoiceTx(false);
+	p25VoiceSetMicGate(NULL);
 	CHECK(n == KEYUP_BLOCKS, "frames taken %d of %d", n, KEYUP_BLOCKS);
 	hk->rx_start(NULL, NULL);
 	for (int b = 0; b < 4 * KEYUP_BLOCKS; b++) {
@@ -582,14 +606,18 @@ static int keyup_peak(int drift, bool real)
 
 static void testKeyUpThump(void)
 {
-	int peak = keyup_peak(0, false);
+	int peak = keyup_peak(0, false, false);
 	CHECK(peak < 300, "the key-up of a mic at rest off zero played back at %d", peak);
 	// Keyed right after a beep or the talk permit (as measured: the level drifts some 2000 counts for 100 ms)
-	peak = keyup_peak(2000, false);
+	peak = keyup_peak(2000, false, false);
 	CHECK(peak < 300, "the key-up after a beep played back at %d", peak);
 	// The radio's own capture of that
-	peak = keyup_peak(0, true);
+	peak = keyup_peak(0, true, false);
 	CHECK(peak < 300, "the captured key-up after the talk permit played back at %d", peak);
+	// The same after a beep in a transmission (a key beep's speaker route going off): the mic settles again once the
+	// gate opens
+	peak = keyup_peak(0, true, true);
+	CHECK(peak < 300, "the path moving after a beep played back at %d", peak);
 }
 
 // A beep's own stream left the speaker route on and the transmission took the running stream over (#705): the

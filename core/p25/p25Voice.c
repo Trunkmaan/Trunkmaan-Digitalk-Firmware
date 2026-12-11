@@ -357,6 +357,10 @@ void p25VoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 		if (gate != NULL && gate()) {
 			mic = NULL;	// a beep on the speaker is in the mic too: silence (tx_block)
 			stats.tx_mic_muted++;
+			// and the board's path may still move after it, as at key-up: it settles again when the gate opens
+			cb_settle_n = 0;
+			cb_settled = false;
+			cb_dc_set = false;
 		}
 		tx_block(g, mic, spk);
 		silence(spk);

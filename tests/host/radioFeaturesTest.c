@@ -1099,13 +1099,17 @@ static void test_beep_module(void)
 	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
 		blk[i] = 1000;
 	}
-	// The mic hears it: from the block after the first until BEEP_ECHO_BLOCKS after the last tone (the eighth was the
-	// first of them)
+	// The mic hears it: from the block after the first, while the speaker stays routed and until BEEP_ECHO_BLOCKS
+	// after the block its route goes off (that click is heard too: it went on air after a key beep)
 	for (int i = 0; i < BEEP_ROUTE_HOLD_BLOCKS; i++) {
 		CHECK(beep_mix(blk) && blk[42] == 1000);
-		CHECK(beep_mic_echo() == (i + 1 < BEEP_ECHO_BLOCKS));
+		CHECK(beep_mic_echo());
 	}
 	CHECK(!beep_mix(blk));
+	for (int i = 0; i < BEEP_ECHO_BLOCKS; i++) {
+		CHECK(beep_mic_echo());
+		CHECK(!beep_mix(blk));
+	}
 	CHECK(!beep_mic_echo());
 	// Saturation
 	beep_play(BEEP_ERROR, 100, true);
@@ -4364,6 +4368,11 @@ static void test_dmr_beeps(void)
 	hear_call(9, 1, 1, true);
 	run(200);
 	CHECK(ambeVoiceStreaming());
+	// until the mic no longer hears it (its speaker route off, and that click's echo)
+	for (int i = 0; i < 20 && beep_mic_echo(); i++) {
+		run(20);
+	}
+	CHECK(!beep_mic_echo());
 	beep_get_stats(&b0);
 	CHECK(b0.played >= 1);
 	int starts = aud.starts;
@@ -4379,9 +4388,9 @@ static void test_dmr_beeps(void)
 	CHECK(sm.view.dmr.state == RDMR_TX && b1.played == b0.played + 1 && aud.starts == starts);
 	ambe_voice_stats_t vs;
 	ambeVoiceGetStats(&vs);
-	// The permit is 7 blocks (BEEP_TX_PERMIT, 140 ms): muted from the block after the first to BEEP_ECHO_BLOCKS
-	// after the last
-	CHECK(vs.tx_mic_muted == 6 + BEEP_ECHO_BLOCKS);
+	// The permit is 7 blocks (BEEP_TX_PERMIT, 140 ms): muted from the block after the first, through the speaker's
+	// route hold and the block it goes off, to BEEP_ECHO_BLOCKS after that
+	CHECK(vs.tx_mic_muted == 6 + BEEP_ROUTE_HOLD_BLOCKS + 1 + BEEP_ECHO_BLOCKS);
 	CHECK(v_enc_blocks - v_enc_tone == vs.tx_mic_muted && v_enc_blocks > vs.tx_mic_muted + 10);
 	CHECK(v_enc_first == 1 && v_enc_last == v_enc_blocks);
 	req(RREQ_PTT, 0);

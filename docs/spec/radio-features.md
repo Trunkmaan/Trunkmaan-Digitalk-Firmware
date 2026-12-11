@@ -563,9 +563,11 @@ the last mixed beep the route is still up and the tone starts in the first block
 those blocks, so a short beep's queued tail plays out. A beep mixed while the radio transmits (the talk permit, which
 sounds once the voice is on air) reaches the microphone through the air: a handheld's speaker sits next to the mic. The
 voice layer mutes the mic for those blocks (`ambeVoiceSetMicGate`, `p25VoiceSetMicGate`, with `beep_mic_echo`): from
-the block after the first mixed one until `BEEP_ECHO_BLOCKS` (3, 60 ms) after the last, the encoder gets silence, so
-the beep never goes on air with the voice. The stream's delay from a speaker block to the mic block that hears it is
-two blocks. `voice.tx_mic_muted` (DMR, `dmr` section) and `p25v.tx_mic_muted` count the muted blocks of the latest
+the block after the first mixed one, while `beep_mix` holds the speaker routed, until `BEEP_ECHO_BLOCKS` (3, 60 ms)
+after the block the route goes off, the encoder gets silence, so the beep never goes on air with the voice. The route
+going off is a click the mic hears too: a key beep just before PTT put it on air. The stream's delay from a speaker
+block to the mic block that hears it is two blocks. A board's mic path can still move once the gate opens, as at
+key-up, so P25 settles the mic again after it ([p25.md](p25.md)). `voice.tx_mic_muted` (DMR, `dmr` section) and `p25v.tx_mic_muted` count the muted blocks of the latest
 transmission. Signaling tones sent on air and the test signal replace the mic and are not muted, nor is a host audio
 session's DMR audio ([usb-audio.md](usb-audio.md)), which never hears the speaker. DMR on a board whose
 audio path drops the speaker's audio while DMR is on air (`hal_audio_t.speaker_blocked`) has no gate: its speaker

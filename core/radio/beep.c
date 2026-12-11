@@ -129,6 +129,7 @@ static uint8_t cb_lead;		// lead-in blocks played since the route turned on
 static uint8_t mix_lead;	// the voice stream's lead-in blocks for the pending pattern (beep_mix)
 static uint8_t mix_echo;	// blocks the mic may still hear the last mixed one (beep_mic_echo)
 static uint8_t mix_hold;	// blocks the voice stream keeps the speaker routed after the last mixed one
+static bool mix_routed;		// beep_mix kept the speaker routed in the last block
 
 void beep_init(const hal_audio_t *audio)
 {
@@ -557,20 +558,24 @@ static uint8_t mix_block(int16_t *spk)
 bool beep_mix(int16_t *spk)
 {
 	uint8_t got = mix_block(spk);
-	if (got == MIX_TONE) {
-		mix_echo = BEEP_ECHO_BLOCKS;	// a silent lead-in is nothing for the mic to hear
+	bool routed = true;
+	if (got != MIX_NONE) {
+		mix_hold = BEEP_ROUTE_HOLD_BLOCKS;
+	} else if (mix_hold != 0) {
+		mix_hold--;		// as the own stream's hold: the route off drops the tail still queued
+	} else {
+		routed = false;
+	}
+	// The mic hears a tone and, after it, the speaker's route: held up while it stays on and in the block it goes
+	// off, a click the mic hears too (it went on air at a transmission's start after a key beep). A silent lead-in
+	// before any tone is nothing for the mic to hear
+	if (got == MIX_TONE || (mix_echo != 0 && (routed || mix_routed))) {
+		mix_echo = BEEP_ECHO_BLOCKS;
 	} else if (mix_echo != 0) {
 		mix_echo--;
 	}
-	if (got != MIX_NONE) {
-		mix_hold = BEEP_ROUTE_HOLD_BLOCKS;
-		return true;
-	}
-	if (mix_hold != 0) {
-		mix_hold--;		// as the own stream's hold: the route off drops the tail still queued
-		return true;
-	}
-	return false;
+	mix_routed = routed;
+	return routed;
 }
 
 bool beep_mic_echo(void)
