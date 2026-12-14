@@ -330,10 +330,11 @@ static void testSystemKeys(bool rate9600)
 }
 
 #if CONFIG_NXDN_AES
-// AES: radio i has key ID 9 of system 2 when aes_has[i], its own 32 octets; the seed hook gives aes_seed
+// AES: radio i has key ID 9 of system 2 when aes_has[i], its own 32 octets; the nonce hook counts while aes_nonces
 static uint8_t aes_keys[2][NXDN_AES_KEY_BYTES];
 static bool aes_has[2];
-static uint64_t aes_seed;
+static bool aes_nonces;
+static uint32_t aes_nonce_n;
 static bool h_aes_key(uint8_t system, uint8_t id, uint8_t key[NXDN_AES_KEY_BYTES], void *ctx)
 {
 	uint8_t i = (uint8_t)((radio_t *)ctx - r);
@@ -343,14 +344,16 @@ static bool h_aes_key(uint8_t system, uint8_t id, uint8_t key[NXDN_AES_KEY_BYTES
 	memcpy(key, aes_keys[i], NXDN_AES_KEY_BYTES);
 	return true;
 }
-static uint64_t h_aes_seed(void *ctx)
+static bool h_aes_nonce(uint8_t block[AES_BLOCK_BYTES], void *ctx)
 {
 	(void)ctx;
-	return aes_seed;
+	memset(block, 0, AES_BLOCK_BYTES);
+	block[15] = (uint8_t)aes_nonce_n++;
+	return aes_nonces;
 }
 static const nxdn_engine_hooks_t aes_hooks = {
 	.rx_start = h_start, .rx_update = h_update, .rx_voice = h_voice, .rx_end = h_end, .tx_voice = h_tx_voice,
-	.aes_key = h_aes_key, .aes_seed = h_aes_seed,
+	.aes_key = h_aes_key, .aes_nonce = h_aes_nonce,
 };
 
 // The frames on air (as the receiver's framer gets them) are not the frames made: radio 1 without the key hears none
@@ -369,7 +372,8 @@ static void testAes(bool rate9600)
 	for (uint8_t k = 0; k < NXDN_AES_KEY_BYTES; k++)
 		aes_keys[0][k] = aes_keys[1][k] = (uint8_t)(0x40 + k);
 	aes_has[0] = aes_has[1] = true;
-	aes_seed = 0xABCDEF1234567890ull;
+	aes_nonces = true;
+	aes_nonce_n = 0;
 
 	// 6 s: eight sessions and more, each with the seed the one before leads to
 	begin(0, &tx, &aes_hooks);
@@ -381,6 +385,7 @@ static void testAes(bool rate9600)
 	CHECK(bad == 0 && first == 0 && r[1].nvoice >= r[0].enc_made, "%s: AES voice decrypted: made %u heard %u, %u wrong",
 	      name, r[0].enc_made, r[1].nvoice, bad);
 	CHECK(r[1].e.rx.aes_resync == 0, "%s: no resync", name);
+	CHECK(aes_nonce_n == 1, "%s: one nonce an over", name);
 	nxdn_engine_end(&r[1].e);
 
 	// The same over to a radio with another key in ID 9: its voice is noise, not the frames made
@@ -406,7 +411,22 @@ static void testAes(bool rate9600)
 	// Late entry 1 s in: the voice starts with the first session whose seed it has, in order
 	begin(1, &rx, &aes_hooks);
 	r[0].enc_made = r[0].enc_taken = 0;
+	uint32_t nonce = aes_nonce_n;
 	CHECK(nxdn_engine_tx_prepare(&r[0].e), "prime");
+	{
+		// The over's first seed is its nonce encrypted with the key
+		aes256_ctx_t k;
+		uint8_t b[AES_BLOCK_BYTES] = { 0 };
+		uint64_t want = 0;
+
+		b[15] = (uint8_t)nonce;
+		aes256Init(&k, aes_keys[0]);
+		aes256Encrypt(&k, b, b);
+		for (uint8_t i = 0; i < 8; i++)
+			want = want << 8 | b[i];
+		CHECK(aes_nonce_n == nonce + 1 && r[0].e.tx.aes_ses.seed == want, "%s: the first seed is the nonce encrypted",
+		      name);
+	}
 	prov[0].keyed = true;
 	CHECK(nxdn_engine_tx_go(&r[0].e), "go");
 	nxdn_engine_end(&r[1].e);
@@ -438,9 +458,9 @@ static void testAes(bool rate9600)
 	CHECK(!nxdn_engine_tx_prepare(&r[0].e), "%s: AES without its key refuses transmit", name);
 	nxdn_engine_end(&r[0].e);
 	aes_has[0] = true;
-	aes_seed = 0;
+	aes_nonces = false;
 	begin(0, &tx, &aes_hooks);
-	CHECK(!nxdn_engine_tx_prepare(&r[0].e), "%s: AES without a seed refuses transmit", name);
+	CHECK(!nxdn_engine_tx_prepare(&r[0].e), "%s: AES without a nonce refuses transmit", name);
 	nxdn_engine_end(&r[0].e);
 }
 #endif

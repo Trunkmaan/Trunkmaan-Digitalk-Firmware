@@ -122,6 +122,18 @@ bool nxdn_system_load(uint8_t system, uint16_t *own_id)
 	return (s.flags & CODEPLUG_SYS_TX) != 0;
 }
 
+#if CONFIG_NXDN_AES
+bool nxdn_system_aes_key(uint8_t system, uint8_t id, uint8_t key[NXDN_CP_AES_KEY_BYTES])
+{
+	codeplug_system_t s;
+	uint8_t header[CODEPLUG_SYS_HDR];
+
+	// A record of another length is not this cipher's key: none rather than a short or cut one
+	return id < NXDN_KEY_IDS && codeplug_system(system, &s, header, 0) >= 0 && s.type == CODEPLUG_SYSTYPE_NXDN &&
+	       codeplug_traffic_key(system, NXDN_CIPHER_AES, id, key, NXDN_CP_AES_KEY_BYTES) == NXDN_CP_AES_KEY_BYTES;
+}
+#endif
+
 #if CONFIG_NXDN_SCRAMBLER
 uint16_t nxdn_system_key(uint8_t system, uint8_t cipher, uint8_t id)
 {

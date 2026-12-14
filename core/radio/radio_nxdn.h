@@ -101,6 +101,10 @@ void radio_nxdn_retuned(void);
 void radio_nxdn_apply(const channel_t *ch, uint16_t number);
 // Every tick: the view and the counters. True when the view changed
 bool radio_nxdn_poll(radio_nxdn_view_t *v);
+#if CONFIG_NXDN_AES
+// Between overs, radio task: on an AES channel, saves this power-up's epoch for the overs' IVs (AES PTT waits for it)
+void radio_nxdn_aes_poll(uint32_t now_ms);
+#endif
 
 void radio_nxdn_stats(radio_nxdn_stats_t *out);
 void radio_nxdn_reset_stats(void);

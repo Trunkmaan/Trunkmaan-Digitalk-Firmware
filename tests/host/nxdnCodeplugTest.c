@@ -339,12 +339,43 @@ static void test_traffic_keys(void)
 	CHECK(nxdn_system_key(2, NXDN_CIPHER_SCRAMBLE, 63) == 0x1234);
 }
 
+// AES keys (nxdn-codeplug.md 3): algorithm 3, 32 octets, on an NXDN system; a listen-only system still gives them
+static void test_aes_keys(void)
+{
+	uint8_t system[CODEPLUG_SYS_HDR] = { CODEPLUG_SYSTYPE_NXDN, 0 };
+	uint8_t rec[CODEPLUG_TRAFFIC_HDR + 33], key[NXDN_CP_AES_KEY_BYTES];
+
+	CHECK(codeplug_kv_set(CODEPLUG_KEY_SYSTEM + 6, system, sizeof system));
+	memset(rec, 0, sizeof rec);
+	rec[0] = 6;
+	rec[1] = NXDN_CIPHER_AES;
+	rec[2] = 9;
+	for (uint8_t i = 0; i < 33; i++)
+		rec[CODEPLUG_TRAFFIC_HDR + i] = (uint8_t)(0xA0 + i);
+	CHECK(codeplug_kv_set(CODEPLUG_KEY_TRAFFIC + 20, rec, CODEPLUG_TRAFFIC_HDR + 32));
+	memset(key, 0, sizeof key);
+	CHECK(nxdn_system_aes_key(6, 9, key) && key[0] == 0xA0 && key[31] == 0xBF);
+	CHECK(!nxdn_system_aes_key(6, 8, key));			// another ID
+	CHECK(!nxdn_system_aes_key(6, 9 + 64, key));		// past the 6 bits
+	CHECK(!nxdn_system_aes_key(5, 9, key));			// another system
+	CHECK(!nxdn_system_key(6, NXDN_CIPHER_SCRAMBLE, 9));	// not a scrambler key
+	rec[2] = 10;
+	CHECK(codeplug_kv_set(CODEPLUG_KEY_TRAFFIC + 21, rec, CODEPLUG_TRAFFIC_HDR + 33));
+	rec[2] = 11;
+	CHECK(codeplug_kv_set(CODEPLUG_KEY_TRAFFIC + 22, rec, CODEPLUG_TRAFFIC_HDR + 16));
+	CHECK(!nxdn_system_aes_key(6, 10, key) && !nxdn_system_aes_key(6, 11, key));	// not 32 octets
+	system[0] = CODEPLUG_SYSTYPE_NXDN + 1;
+	CHECK(codeplug_kv_set(CODEPLUG_KEY_SYSTEM + 6, system, sizeof system));
+	CHECK(!nxdn_system_aes_key(6, 9, key));			// not an NXDN system
+}
+
 int main(void)
 {
 	test_vectors();
 	test_conv_load();
 	test_conv_save();
 	test_traffic_keys();
+	test_aes_keys();
 	sim_flash_free();
 	if (failures) {
 		printf("nxdnCodeplugTest: %d failure(s)\n", failures);

@@ -6917,7 +6917,7 @@ static void test_factory_reset(void)
 	CHECK(settings_flush());
 	n_ev = 0;
 	CHECK(ui_svc_factory_reset());
-	sim_flash_cut_after(452);	// the settings records (page 1: 192 + 4 bytes, page 0: 252 + 4, rounded up as the sizes are) go in, the native erase fails
+	sim_flash_cut_after(456);	// the settings records (page 1: 196 + 4 bytes, page 0: 252 + 4, rounded up as the sizes are) go in, the native erase fails
 	storage_job_poll();
 	sim_flash_power_on();
 	CHECK(n_ev == 1 && strstr(tr_en(last_ev.why), "native") != NULL);
@@ -9328,10 +9328,28 @@ static uint16_t nf_key(uint8_t system, uint8_t cipher, uint8_t id, void *ctx)
 	return nxdn_system_key(system, cipher, id);
 }
 #endif
+#if CONFIG_NXDN_AES
+static bool nf_aes_key(uint8_t system, uint8_t id, uint8_t key[NXDN_AES_KEY_BYTES], void *ctx)
+{
+	(void)ctx;
+	return nxdn_system_aes_key(system, id, key);
+}
+static uint8_t nf_nonces;
+static bool nf_aes_nonce(uint8_t block[AES_BLOCK_BYTES], void *ctx)
+{
+	(void)ctx;
+	memset(block, 0xEE, AES_BLOCK_BYTES);	// (not a block the radio gives: its first 4 octets are its epoch)
+	block[15] = nf_nonces++;
+	return true;
+}
+#endif
 static const nxdn_engine_hooks_t nfar_hooks = { .rx_start = nf_start, .rx_update = nf_update, .rx_voice = nf_voice,
 	.rx_end = nf_end, .tx_voice = nf_tx,
 #if CONFIG_NXDN_SCRAMBLER
 	.traffic_key = nf_key,
+#endif
+#if CONFIG_NXDN_AES
+	.aes_key = nf_aes_key, .aes_nonce = nf_aes_nonce,
 #endif
 };
 
@@ -9947,6 +9965,16 @@ uint16_t nxdn_system_key(uint8_t system, uint8_t cipher, uint8_t id)
 	return system == 2 && cipher == NXDN_CIPHER_SCRAMBLE && id == 12 ? 1234 : 0;
 }
 #endif
+#if CONFIG_NXDN_AES
+bool nxdn_system_aes_key(uint8_t system, uint8_t id, uint8_t key[NXDN_CP_AES_KEY_BYTES])
+{
+	if (system != 2 || id != 9)
+		return false;
+	for (uint8_t i = 0; i < NXDN_CP_AES_KEY_BYTES; i++)
+		key[i] = (uint8_t)(0x11 * i + 3);
+	return true;
+}
+#endif
 // A plain channel in NXDN saved as a stored one: the record and block it was given
 static struct { uint16_t number; channel_t ch; nxdn_conv_t conv; } nxdn_saved;
 bool nxdn_conv_save(uint16_t number, const channel_t *ch, const nxdn_conv_t *conv)
@@ -10447,6 +10475,89 @@ static void test_nxdn_system(void)
 }
 #endif
 
+#if CONFIG_NXDN_AES
+// An AES channel (nxdn.md 5.1): PTT waits for this power-up's epoch in the settings, then both ways are encrypted and
+// heard by a radio with the key; a key ID the system lacks refuses PTT
+static void test_nxdn_aes(void)
+{
+	settings_t sv;
+
+	setup_codeplug_nxdn();
+	add(3, "NXDN AES", 446100000, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = CODEPLUG_KIND_NXDN;
+	chans[3].system = 2;
+	stored_nxdn[3] = (nxdn_conv_cfg_t){ .conv = { .rate9600 = true, .rx_ran = 7, .tx_ran = 7 },
+					    .unit_id = 4321, .target = 20,
+					    .tx_cipher = NXDN_CIPHER_AES, .tx_key_id = 9 };
+	static const hal_flash_map_t map = {
+		.settings_addr = 0x11000u, .settings_size = 0x8000u, .journal_addr = 0x19000u,
+		.openfw_eeprom = 0, .openfw_flash = 0x20000u, .openfw_end = 0x30000u,
+		.calibration_addr = 0x10000u, .calibration_size = 0x200u,
+		.native_addr = 0x30000u, .native_size = 0x4000u,
+	};
+	sim_flash_create(0x40000u, &map);
+	CHECK(storage_init());
+	settings_init();
+	start();
+	nxdn_defaults();
+	aud.feed = true;
+	settings_read(&sv);
+	uint32_t before = sv.nxdn_aes_epoch;
+	req(RREQ_ZONE_POS, 2);
+	run(50);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state != RS_TX && !hw.keyed);	// the epoch asked for is not saved yet
+	req(RREQ_PTT, 0);
+	run(50);
+	CHECK(settings_flush());
+	run(50);
+	settings_read(&sv);
+	CHECK(sv.nxdn_aes_epoch == before + 1u);
+
+	// The far radio sends AES: heard and played
+	nfar_begin(true, 7, 2001, false, 20);
+	nxdn_engine_cfg_t cfg = nfar.cfg;
+	cfg.tx_cipher = NXDN_CIPHER_AES;
+	cfg.tx_key_id = 9;
+	cfg.system = 2;
+	nxdn_engine_set(&nfar, &cfg);
+	CHECK(nxdn_engine_tx_prepare(&nfar) && nxdn_engine_tx_go(&nfar));
+	nfar_tx = true;
+	run(1600);
+	CHECK((sm.view.nxdn.flags & (RADIO_NXDN_ENC | RADIO_NXDN_PLAYED)) == (RADIO_NXDN_ENC | RADIO_NXDN_PLAYED));
+	nxdn_engine_tx_stop(&nfar);
+	run(500);
+
+	// The radio sends AES: the far radio decrypts the encoder's frames
+	memset(&nfar_heard, 0, sizeof(nfar_heard));
+	req(RREQ_PTT, 1);
+	run(1600);
+	CHECK(sm.view.state == RS_TX);
+	req(RREQ_PTT, 0);
+	run(600);
+	CHECK(nfar_heard.starts == 1 && nfar_heard.call.vcall.cipher == NXDN_CIPHER_AES &&
+	      nfar_heard.call.vcall.key_id == 9 && nfar_heard.enc > 20 && nfar_heard.enc + 8 >= nfar_heard.voice);
+	nfar_stop();
+	settings_read(&sv);
+	CHECK(sv.nxdn_aes_epoch == before + 1u);	// one epoch a power-up, however many overs
+	// A restore of an older record: the radio writes its epoch back between overs
+	settings_begin()->nxdn_aes_epoch = before;
+	settings_end(now);
+	run(RADIO_POLL_MS + 5);
+	CHECK(SETTINGS_FIELD(nxdn_aes_epoch) == before + 1u);
+
+	stored_nxdn[3].tx_key_id = 10;
+	radio_nxdn_apply(&sm.view.ch, 3);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state != RS_TX && !hw.keyed);
+	req(RREQ_PTT, 0);
+	sim_flash.map = NULL;
+	storage_init();			// back to no flash for anything after
+	settings_init();
+	sim_flash_free();
+}
+#endif
+
 static void test_nxdn(void)
 {
 	test_nxdn_rx();
@@ -10454,6 +10565,9 @@ static void test_nxdn(void)
 	test_air_permit();
 #if CONFIG_NXDN_SCRAMBLER
 	test_nxdn_system();
+#endif
+#if CONFIG_NXDN_AES
+	test_nxdn_aes();
 #endif
 	test_nxdn_mode();
 	test_nxdn_stored();

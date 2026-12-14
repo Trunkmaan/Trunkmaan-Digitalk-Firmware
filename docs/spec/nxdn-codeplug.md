@@ -32,7 +32,7 @@ The tag ([channel-modes.md](channel-modes.md) 2): optional system of type 4, fla
 | 0 | 1 | Bits 0-1 squelch: 0 RAN (every call of the RX RAN), 1 selective (2.1); 2 and 3 read as RAN. Bit 2: 4800 bit/s; clear: 9600 bit/s. Bits 3-7: 0 |
 | 1 | 1 | RX RAN, 0 to 63; 0 = every RAN (TS 1-B 4.1.7.1). Above 63 reads as 0 |
 | 2 | 1 | TX RAN: bit 7 set = bits 5-0 hold it (0 to 63); clear = the RX RAN, 1 when the RX RAN is 0. Bit 6: 0, set reads as clear |
-| 3 | 1 | Transmit cipher: 0 or absent = clear, 1 = NXDN Scrambler. Other values refuse PTT |
+| 3 | 1 | Transmit cipher: 0 or absent = clear, 1 = NXDN Scrambler, 3 = AES-256 (with `CONFIG_NXDN_AES`). Other values refuse PTT |
 | 4 | 1 | Transmit key ID, 0 to 63, from the channel's system (3). Absent with a nonzero cipher refuses PTT |
 
 A zeroed block, or none, is 9600 bit/s, RAN squelch, every RAN received and RAN 1 sent; with the tag's flag bit 0
@@ -88,9 +88,14 @@ shows it.
 
 System type 4 has an empty parameter block and no identity bytes for matching during a zone import.
 Its common radio ID field overrides the radio-wide NXDN unit ID when the channel supplies no valid unit ID.
-NXDN Conventional has no fallback channel. Each scrambler key uses the generic traffic-key record
-([channel-modes.md](channel-modes.md) 5.4), with algorithm 1, a key ID from 0 to 63, and a two-byte little-endian
-seed from 1 to 32767. Key IDs are unique within a system. On receive the radio looks up the key in the assigned
+NXDN Conventional has no fallback channel. Each key uses the generic traffic-key record
+([channel-modes.md](channel-modes.md) 5.4) with a key ID from 0 to 63. A scrambler key has algorithm 1 and a two-byte
+little-endian seed from 1 to 32767. An AES key has algorithm 3 and 32 octets, the AES-256 key as TS 1-D uses it
+([nxdn.md](nxdn.md) 5.1); a record of another length is no key. Key IDs are unique within a system.
+
+The Codeplug Editor has no AES key entry and keeps the records as they are, so AES keys are loaded over USB with the debug link
+(`rfoundry_debug.py nxdn key load`, [debuglink.md](debuglink.md) 3.27). It adds an NXDN system when there is none
+and replaces a key of the same ID. The debug link lists keys by system, cipher and ID and never reads a key back. On receive the radio looks up the key in the assigned
 system using the cipher and key ID from the VCALL. Transmit uses the channel's
 configured key and puts its cipher and ID in the VCALL. A listen-only system still supplies receive keys.
 

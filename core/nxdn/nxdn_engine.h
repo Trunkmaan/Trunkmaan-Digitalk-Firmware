@@ -29,9 +29,9 @@ typedef struct {
 #if CONFIG_NXDN_AES
 	// An AES key of the channel's system by key ID, into key; false: none. NULL: no AES key anywhere
 	bool (*aes_key)(uint8_t system, uint8_t id, uint8_t key[NXDN_AES_KEY_BYTES], void *ctx);
-	// The first session's seed for an AES over, from the radio task: one never sent before with the key as far as
-	// the caller can tell, never 0. 0 or NULL: PTT is refused
-	uint64_t (*aes_seed)(void *ctx);
+	// A block this radio never gave before (from the radio task, at an AES over's start); false or NULL: PTT is
+	// refused. The over's first seed is the block encrypted with the key (docs/spec/nxdn.md 5.1)
+	bool (*aes_nonce)(uint8_t block[AES_BLOCK_BYTES], void *ctx);
 #endif
 } nxdn_engine_hooks_t;
 

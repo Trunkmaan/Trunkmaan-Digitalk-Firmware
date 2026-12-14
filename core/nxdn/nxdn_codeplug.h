@@ -54,6 +54,12 @@ bool nxdn_system_load(uint8_t system, uint16_t *own_id);
 // Read the matching system key. Zero means missing or invalid.
 uint16_t nxdn_system_key(uint8_t system, uint8_t cipher, uint8_t id);
 #endif
+#if CONFIG_NXDN_AES
+// The NXDN system's AES-256 key of key ID id (algorithm 3, 32 octets) into key; false when missing or invalid. The
+// caller wipes key
+#define NXDN_CP_AES_KEY_BYTES	32u
+bool nxdn_system_aes_key(uint8_t system, uint8_t id, uint8_t key[NXDN_CP_AES_KEY_BYTES]);
+#endif
 // Write ch at number as an NXDN channel (channel-modes.md 2.4): the base record in its safe stand-in shape,
 // then the tag with conv's block, transmit allowed unless ch->rx_only. A channel that is NXDN already keeps its tag's
 // system, fallback, other flags and what its block holds after conv's (codeplug_tag_rewrite), and under a base-own

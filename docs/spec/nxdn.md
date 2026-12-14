@@ -213,8 +213,12 @@ late has no seed until the first VCALL_IV, so it holds voice until the session a
 SACCH, as for the scrambler, and only with the call's key: the engine asks for the system's key of the VCALL's key ID
 and holds the call without one. The VCALL_IV of an AES call does not stop it being played.
 
-**Transmit**. The engine refuses PTT on an AES channel without the key or without a first seed (`aes_seed` hook:
-never 0, and never one sent before with the key as far as the radio can tell). The header carries the VCALL in the
+**Transmit**. The engine refuses PTT on an AES channel without the key or without a nonce block (`aes_nonce` hook).
+The over's first seed is the block encrypted with the key (the first 8 octets, or the last 8 if those are zero), so
+it is new while the block is and unpredictable without the key. The radio's block is this power-up's epoch (saved
+in the settings before the first AES over, [settings-store.md](settings-store.md) 3), a count of its overs, the
+chip's UID folded to 32 bits, the unit ID and the time in ms. Two seeds' chains of sessions meet only by chance, as
+two random 64-bit points on the generator's cycle. The header carries the VCALL in the
 first FACCH1 and the VCALL_IV in the second. Superframes alternate the VCALL and the next session's VCALL_IV in the
 SACCH, and each session encrypts with the seed the one before leads to. At 9600 bit/s the FACCH1 frames still carry
 the VCALL. The engine wipes the transmit key schedule and keystream at the over's end, and every key when the channel closes.

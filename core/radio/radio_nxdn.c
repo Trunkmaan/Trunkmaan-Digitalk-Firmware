@@ -17,6 +17,9 @@
 #if CONFIG_P25 && !defined(HAL_VOCODER_LEND_BYTES)
 #include "radio/radio_p25.h"
 #endif
+#if CONFIG_NXDN_AES
+#include "settings/settings.h"
+#endif
 
 // The 72-bit voice frame NXDN carries is the one the DMR side's voice path takes and gives (nxdn.md 5): the
 // standard's second FEC test frame (7.2.1) is the DMR side's AMBE+2 silence frame
@@ -218,13 +221,89 @@ static uint16_t v_key(uint8_t system, uint8_t cipher, uint8_t id, void *ctx)
 }
 #endif
 
+#if CONFIG_NXDN_AES
+// The AES overs' blocks (nxdn.md 5.1): this power-up's epoch, saved before the first over, and a count of the overs
+// in it, with the chip's UID and the unit ID so radios on one key give different blocks, and the time, so even a
+// factory reset (the epochs start again) is unlikely to give one twice
+static struct {
+	uint32_t epoch;		// 0: none saved yet, PTT refused
+	uint32_t pending;	// an epoch the settings store is saving
+	uint32_t overs;
+	uint32_t now_ms;	// the last poll's time: just before the over
+} iv;
+
+static bool v_aes_key(uint8_t system, uint8_t id, uint8_t key[NXDN_AES_KEY_BYTES], void *ctx)
+{
+	(void)ctx;
+	return nxdn_system_aes_key(system, id, key);
+}
+
+static void put32(uint8_t *p, uint32_t v)
+{
+	p[0] = (uint8_t)(v >> 24);
+	p[1] = (uint8_t)(v >> 16);
+	p[2] = (uint8_t)(v >> 8);
+	p[3] = (uint8_t)v;
+}
+
+static bool v_aes_nonce(uint8_t block[AES_BLOCK_BYTES], void *ctx)
+{
+	hal_chip_t chip;
+
+	(void)ctx;
+	if (iv.epoch == 0 || iv.overs == UINT32_MAX)
+		return false;
+	memset(&chip, 0, sizeof(chip));
+	if (board.system == NULL || board.system->chip == NULL || !board.system->chip(&chip))
+		memset(chip.uid, 0, sizeof(chip.uid));
+	put32(block, iv.epoch);
+	put32(block + 4, iv.overs++);
+	put32(block + 8, chip.uid[0] ^ chip.uid[1] ^ chip.uid[2]);
+	put32(block + 12, (uint32_t)(eng != NULL ? eng->cfg.unit_id : 0) << 16 | (iv.now_ms & 0xFFFFu));
+	return true;
+}
+
+void radio_nxdn_aes_poll(uint32_t now_ms)
+{
+	uint32_t stored = SETTINGS_FIELD(nxdn_aes_epoch);
+
+	iv.now_ms = now_ms;
+	if (iv.epoch != 0 && iv.overs != UINT32_MAX) {
+		// A restore put an older epoch back: ours again, so the next power-up's is past it
+		if (iv.pending == 0 && stored < iv.epoch) {
+			settings_begin()->nxdn_aes_epoch = iv.epoch;
+			settings_end(now_ms);
+		}
+		return;
+	}
+
+	if (iv.pending != 0) {
+		if (stored != iv.pending) {
+			iv.pending = 0;		// overwritten by a restore: ask again
+		} else if (settings_u32_is_saved(offsetof(settings_t, nxdn_aes_epoch), stored)) {
+			iv.epoch = stored;
+			iv.overs = 0;
+			iv.pending = 0;
+		}
+		return;
+	}
+	// Only a radio that may send AES spends a settings write on it
+	if (eng == NULL || eng->cfg.tx_cipher != NXDN_CIPHER_AES)
+		return;
+	settings_t *st = settings_begin();
+	uint32_t next = (iv.epoch > stored ? iv.epoch : stored) + 1u;
+	iv.pending = st->nxdn_aes_epoch = next ? next : 1u;
+	settings_end(now_ms);
+}
+#endif
+
 static const nxdn_engine_hooks_t voice_hooks = {
 	v_start, NULL, v_voice, v_end, v_tx,
 #if CONFIG_NXDN_SCRAMBLER
 	v_key,
 #endif
 #if CONFIG_NXDN_AES
-	NULL, NULL,	// AES keys come with the key store (not yet): AES calls are held, AES PTT refused
+	v_aes_key, v_aes_nonce,
 #endif
 };
 

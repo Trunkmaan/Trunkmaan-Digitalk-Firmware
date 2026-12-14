@@ -262,6 +262,9 @@ typedef struct {
 	// DMR AES: the end of the MI positions reserved for our overs (dmrAesSeq_t, dmr-voice.md 5.1; appended: an older
 	// record reads 0, no position yet). A restart starts here, past every position sent
 	uint32_t aes_mi_res;
+	// NXDN AES: the epoch of this power-up's overs (radio_nxdn.c, nxdn.md 5.1; appended: an older record reads 0).
+	// Each power-up that sends AES saves the next one before its first over, so no two power-ups share one
+	uint32_t nxdn_aes_epoch;
 } settings_t;
 
 // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size

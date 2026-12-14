@@ -10386,6 +10386,10 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	if (!sm->ptt && sm->view.state != RS_TX && !dmr_tx_phase(dmr_call_view()->phase))
 		radio_aes_poll(&sm->view.ch, sm->own_id, now_ms);
 #endif
+#if CONFIG_NXDN_AES
+	if (!sm->ptt && sm->view.state != RS_TX)
+		radio_nxdn_aes_poll(now_ms);
+#endif
 #if CONFIG_BEEP
 	bool shared = voice_streaming();
 	if (sm->beep_due != BEEP_NONE && (int32_t)(now_ms - sm->beep_due_ms) >= 0) {

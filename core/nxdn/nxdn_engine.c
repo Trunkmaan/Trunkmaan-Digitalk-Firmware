@@ -71,6 +71,25 @@ static bool aes_for(const nxdn_engine_t *e, uint8_t id, aes256_ctx_t *ctx)
 }
 #endif
 
+#if CONFIG_NXDN_AES
+// The over's first seed: a block the radio never gave before, encrypted with the transmit key, so no two overs share
+// a session while their blocks differ and nobody without the key can tell the next one. 0: none
+static uint64_t aes_seed(nxdn_engine_t *e)
+{
+	uint8_t block[AES_BLOCK_BYTES];
+	uint64_t seed = 0;
+
+	if (!e->hooks.aes_nonce || !e->hooks.aes_nonce(block, e->ctx))
+		return 0;
+	aes256Encrypt(&e->tx_aes, block, block);
+	for (uint8_t i = 0; i < AES_BLOCK_BYTES && !seed; i += 8)	// (the other half when one is all zero)
+		for (uint8_t k = 0; k < 8; k++)
+			seed = seed << 8 | block[i + k];
+	wipe(block, sizeof block);
+	return seed;
+}
+#endif
+
 // The receive keys of the call's cipher and key ID
 static void rx_keys(nxdn_engine_t *e, const nxdn_call_t *c)
 {
@@ -281,8 +300,7 @@ bool nxdn_engine_tx_prepare(nxdn_engine_t *e)
 		// Never in the clear: no key or no seed refuses the over (an over begun has both)
 		if (idle && !aes_for(e, id, &e->tx_aes))
 			return false;
-		seed = idle && e->hooks.aes_seed ? e->hooks.aes_seed(e->ctx) : 0;
-		if (idle && !seed)
+		if (idle && !(seed = aes_seed(e)))
 			return false;
 	} else
 #endif
