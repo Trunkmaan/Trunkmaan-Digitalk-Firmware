@@ -76,7 +76,8 @@ static uint32_t fl_base = DEFAULT_FLASH_BASE;
 #define LFLAG1_NO_BEEP	0x40u
 #define LFLAG1_NO_ECO	0x20u	// no power saving on this channel
 #define LFLAG1_DMO	0x04u	// force direct mode
-#define LFLAG1_SFR	0x02u	// SFR set for this channel (read only, like the SFR bytes)
+#define LFLAG1_SFR	0x02u	// SFR set for this channel (core/dmr/sfr.h SFR_CHANNEL_FLAG1_ENABLED)
+#define SFRB_SFR_BITS	0x8Fu	// byte B's SFR bits: 7 the outbound color code set, 3-0 that color code
 #define LFLAG1_ROAM	0x01u	// roaming (read only: the encoder keeps the bit as read)
 
 // General settings (7.3.2): the callsign (radio name) and the radio's DMR ID, 8 BCD digits big endian
@@ -758,11 +759,17 @@ void codeplug_openfw_encode(const channel_t *ch, uint8_t *r)
 	r[CH_CC] = ch->color_code & 0x0Fu;
 	put16(&r[CH_CONTACT], ch->contact);
 	r[CH_RX_GROUP] = (uint8_t)(ch->listen_list <= 0xFFu ? ch->listen_list : 0);
-	r[CH_LFLAG1] = (uint8_t)((r[CH_LFLAG1] & ~(LFLAG1_ID | LFLAG1_NO_BEEP | LFLAG1_NO_ECO | LFLAG1_DMO)) |
+	r[CH_LFLAG1] = (uint8_t)((r[CH_LFLAG1] & ~(LFLAG1_ID | LFLAG1_NO_BEEP | LFLAG1_NO_ECO | LFLAG1_DMO | LFLAG1_SFR)) |
 				 (ch->dmr_id != 0 ? LFLAG1_ID : 0) | (ch->no_beep ? LFLAG1_NO_BEEP : 0) |
-				 (ch->no_eco ? LFLAG1_NO_ECO : 0) | (ch->dmo ? LFLAG1_DMO : 0));
-	// The rest of SFR byte B is kept as read (the SFR fields are read only here). Bits 5-4 are always written, so the
-	// byte is never 0xFF, which reads as "not set"
+				 (ch->no_eco ? LFLAG1_NO_ECO : 0) | (ch->dmo ? LFLAG1_DMO : 0) |
+				 (ch->sfr_flag1 != 0 ? LFLAG1_SFR : 0));
+	// The SFR bytes with the flag set (the channel editor's role and slot). Without it they are kept as read: the flag
+	// clear, nothing reads them
+	if (ch->sfr_flag1 != 0) {
+		r[CH_SFR_A] = ch->sfr_a;
+		r[CH_SFR_B] = (uint8_t)((r[CH_SFR_B] & ~SFRB_SFR_BITS) | (ch->sfr_b & SFRB_SFR_BITS));
+	}
+	// Bits 5-4 of SFR byte B are always written, so the byte is never 0xFF, which reads as "not set"
 	r[CH_SFR_B] = (uint8_t)((r[CH_SFR_B] & ~(SFRB_TONE_BURST | SFRB_BAD_CRC_MASK)) |
 				(ch->tone_burst ? SFRB_TONE_BURST : 0) | (ch->accept_bad_crc ? SFRB_BAD_CRC_ON : 0));
 	uint32_t tot = (ch->tot_s + 14u) / 15u;

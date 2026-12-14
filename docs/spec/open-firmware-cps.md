@@ -467,7 +467,7 @@ Flag 1 (offset 0x26):
 | 1 | SFR enabled for this channel (ours) |
 | 0 | Roaming (ours reads it: in a roaming zone, flagged channels narrow the sites to themselves; `dmr-roaming.md` 5.2) |
 
-SFR bytes (ours; the CPS doesn't know them and leaves them as read). The SFR fields are only read when flag 1 bit 1 is set; byte B bit 6 (the tone burst) is read on every channel:
+SFR bytes (ours; the CPS doesn't know them and leaves them as read). The SFR fields are only read when flag 1 bit 1 is set. The radio writes the flag from `channel_t.sfr_flag1`, and with it set, byte A and byte B's bits 7 and 3-0; with it clear the bytes stay as read; byte B bit 6 (the tone burst) is read on every channel:
 
 | Byte | Bits | Meaning |
 | --- | --- | --- |

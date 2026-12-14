@@ -30,6 +30,13 @@
 #define ADV_BELOW_DIAG_N	0
 #endif
 
+// A DMR channel's SFR rows (CONFIG_SFR) sit above TX time-out, so the flows that reach it press Down twice more
+#if CONFIG_SFR
+#define CE_BELOW_SFR		"down down "
+#else
+#define CE_BELOW_SFR		""
+#endif
+
 static int fails, flows_run;
 
 typedef struct {
@@ -206,6 +213,20 @@ static const flow_t flows[] = {
 	  "focus=AES_key shows=None", 3, false },
 	{ "AES key row: saved with the channel", "aeskeys ok 5 ok down down down down down down down ok", "long:ok",
 	  "writes=1 toast=Saved_channel_3 focus=AES_key shows=3/0", 1, true },
+#endif
+#if CONFIG_CHANNEL_EDIT && CONFIG_DMR_AES && CONFIG_SFR
+	// The SFR rows (sfr.md 4) on an AES channel: encrypted voice passes through a single frequency repeater like any
+	// other. OK steps the role; the inbound slot waits for one; Save stores both (writes= counts the setup's save too)
+#define AES_CH	"aeskeys ok 5 ok down down down down down down down ok long:ok "
+#define TO_SFR	"down down down down down down down down down down "
+	{ "SFR rows: an AES channel has them", AES_CH, TO_SFR, "screen=channel focus=SFR_role shows=Off", 10, true },
+	{ "SFR rows: the slot waits for a role", AES_CH TO_SFR, "down ok",
+	  "focus=SFR_inbound_slot toast=Pick_a_role_first", 2, true },
+	{ "SFR rows: OK steps the role", AES_CH TO_SFR, "ok", "focus=SFR_role shows=User", 1, true },
+	{ "SFR rows: role and slot saved", AES_CH TO_SFR "ok down ok", "long:ok",
+	  "writes=2 toast=Saved_channel_3 focus=SFR_inbound_slot shows=TS2 shows=User", 1, true },
+#undef TO_SFR
+#undef AES_CH
 #endif
 #if CONFIG_CHANNEL_EDIT
 	// A channel saved from P25 (New from current): P25 and its NAC, no FM or DMR-only rows, talkaround automatic
@@ -721,8 +742,9 @@ static const flow_t flows[] = {
 	{ "E own ID: at most 8 digits", "ok 5 ok down down down down down down down down down down down",
 	  "ok 0 0 0 0 0 0 0 0 0 0", "shows=00000000 hides=000000000", 11, false },
 	{ "E time-out in steps of 15", "ok 5 ok down down down down down down down down down down down down down down down "
-	  "down", "ok 7 ok", "toast=Not_changed", 3, false },
-	{ "E time-out spinner", "ok 5 ok down down down down down down down down down down down down down down down down",
+	  CE_BELOW_SFR "down", "ok 7 ok", "toast=Not_changed", 3, false },
+	{ "E time-out spinner", "ok 5 ok down down down down down down down down down down down down down down down "
+	  CE_BELOW_SFR "down",
 	  "ok up up ok", "shows=30_s", 4, false },
 #if CONFIG_SUBTONE
 	// Channel 1's RX tone is row 9 (none), its TX tone row 10 (100.0): the spinner walks the standard tone list

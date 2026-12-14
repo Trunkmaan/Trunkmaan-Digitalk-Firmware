@@ -2628,8 +2628,16 @@ static const ui_scr_def_t chlist_screen = {
 // Without CONFIG_CHANNEL_EDIT the rows are read only and OK goes to the channel
 
 enum { CE_NAME, CE_NUMBER, CE_MODE, CE_CODE, CE_RATE, CE_RX, CE_TX, CE_POWER, CE_RX_ONLY, CE_BW, CE_RX_TONE, CE_TX_TONE, CE_VOX,
-       CE_BURST, CE_AES, CE_CC, CE_TS, CE_CONTACT, CE_LIST, CE_ID, CE_DMO, CE_BEEP, CE_ALIAS1, CE_ALIAS2, CE_TOT, CE_SCAN, CE_ECO,
+       CE_BURST, CE_AES, CE_CC, CE_TS, CE_CONTACT, CE_LIST, CE_ID, CE_DMO, CE_BEEP, CE_ALIAS1, CE_ALIAS2, CE_SFR, CE_SFR_SLOT, CE_TOT,
+       CE_SCAN, CE_ECO,
        CE_ZONES, CE_GO, CE_SHARE, CE_SAVE, CE_SAVE_NEW, CE_COUNT, CE_NONE = 0xFF };
+
+#if CONFIG_SFR
+// SFR roles as stored in byte A's bits 2-0 (core/dmr/sfr.h): the channel editor's and the VFO's SFR page's Role values
+static const tr_id_t sfr_role_names[SFR_ROLE_NUM_STORED] = { TRN(VALUE_OFF, "Off"), TRN(SFR_VALUE_USER, "User"),
+	TRN(SFR_VALUE_USER_ERDM, "User (ERDM)"), TRN(SFR_VALUE_REPEATER, "Repeater"),
+	TRN(SFR_VALUE_REPEATER_ERDM, "Repeater (ERDM style)") };
+#endif
 
 static channel_t ced_ch;		// what the screen shows (the working copy when editing)
 static uint16_t ced_num;		// its number, 0 = no such channel
@@ -2826,6 +2834,11 @@ static bool ced_changed(uint8_t r)
 	if (r == CE_CODE || r == CE_RATE)
 		return ced_air_changed(r);
 #endif
+	// SFR byte A: the role, and the inbound slot only where a role uses it (Off keeps the slot for the next role)
+	if (r == CE_SFR)
+		return (ced_ch.sfr_a & 0x07u) != (ced_orig.sfr_a & 0x07u);
+	if (r == CE_SFR_SLOT)
+		return (ced_ch.sfr_a & 0x07u) != 0 && (ced_orig.sfr_a & 0x07u) != 0 && ((ced_ch.sfr_a ^ ced_orig.sfr_a) & 0x20u) != 0;
 	const uint8_t *a = (const uint8_t *)&ced_ch + ced_fields[r].off, *b = (const uint8_t *)&ced_orig + ced_fields[r].off;
 	// The Mode row shows the kind: a kind's channel made plain is a change also where the record's mode is the same
 	if (r == CE_MODE && (ced_ch.kind != ced_orig.kind || ced_ch.system != ced_orig.system))
@@ -2946,7 +2959,11 @@ static void ced_build(void)
 		if (r == CE_AES && (!CONFIG_DMR_AES || (!ced_keys_available && ced_ch.kind != CODEPLUG_KIND_DMR_AES) || !dmr || into || (ced_ch.kind && ced_ch.kind != CODEPLUG_KIND_DMR_AES)))
 			continue;
 		bool fm_only = r == CE_BW || r == CE_RX_TONE || r == CE_TX_TONE || r == CE_VOX || r == CE_BURST;
-		bool dmr_only = r >= CE_CC && r <= CE_ALIAS2;
+		bool dmr_only = r >= CE_CC && r <= CE_SFR_SLOT;
+		// SFR on a conventional DMR channel, encrypted or not: a trunked one follows its system
+		if ((r == CE_SFR || r == CE_SFR_SLOT) &&
+		    (!CONFIG_SFR || (ced_ch.kind != CODEPLUG_KIND_NONE && ced_ch.kind != CODEPLUG_KIND_DMR_AES)))
+			continue;
 		bool tone = r == CE_RX_TONE || r == CE_TX_TONE;
 		// P25 and NXDN: no sub-audio tones or width; of the digital rows the talk target and unit ID, P25's
 		// talkaround; the NAC or RAN, NXDN's rate
@@ -3151,7 +3168,8 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 		TRN(CHAN_LABEL_RX_GROUP_LIST, "RX group list"), TRN(CHAN_LABEL_OWN_ID, "Own ID"),
 		TRN(CHAN_LABEL_DIRECT_MODE, "Direct mode"), TRN(CHAN_LABEL_TALK_PERMIT_BEEPS, "Talk permit beeps"),
 		TRN(CHAN_LABEL_TALKER_ALIAS_TS1, "Talker alias TS1"),
-		TRN(CHAN_LABEL_TALKER_ALIAS_TS2, "Talker alias TS2"), TRN(CHAN_LABEL_TX_TIMEOUT, "TX time-out"),
+		TRN(CHAN_LABEL_TALKER_ALIAS_TS2, "Talker alias TS2"), TRN(CHAN_LABEL_SFR_ROLE, "SFR role"),
+		TRN(CHAN_LABEL_SFR_INBOUND_SLOT, "SFR inbound slot"), TRN(CHAN_LABEL_TX_TIMEOUT, "TX time-out"),
 		TRN(WORD_SCAN, "Scan"), TRN(LABEL_BATTERY_SAVER, "Battery saver"), TRN(TITLE_ZONES, "Zones"),
 		TRN(CHAN_ROW_TUNE_TO, "Tune to this ch"), TRN(SHARE_ROW_CHANNEL_TO, GLYPH_SHARE " Share channel to..."),
 		TRN(ROW_SAVE, "Save"), TRN(CHAN_ROW_SAVE_AS_NEW, "Save as new channel") };
@@ -3328,6 +3346,18 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 	case CE_ALIAS2:
 		sb_onoff(&b, ch->alias_tx & CODEPLUG_ALIAS_TS2_TEXT);
 		break;
+#if CONFIG_SFR
+	case CE_SFR: {
+		uint8_t role = ch->sfr_flag1 ? ch->sfr_a & 0x07u : 0;
+		sb_str(&b, tr(sfr_role_names[role < SFR_ROLE_NUM_STORED ? role : 0]));
+		break;
+	}
+	case CE_SFR_SLOT:
+		if (!ch->sfr_flag1 || (ch->sfr_a & 0x07u) == 0)
+			it->flags |= UI_ITEM_DIM;
+		sb_str(&b, ch->sfr_a & 0x20u ? "TS2" : "TS1");
+		break;
+#endif
 	case CE_TOT:
 		sb_ced_tot(&b, editing ? ced_val_or(ch->tot_s) : ch->tot_s);
 		break;
@@ -3818,6 +3848,22 @@ static void chinfo_select(uint16_t i, bool hold)
 	case CE_BEEP: c->no_beep = !c->no_beep; break;
 	case CE_ALIAS1: c->alias_tx ^= CODEPLUG_ALIAS_TS1_TEXT; break;
 	case CE_ALIAS2: c->alias_tx ^= CODEPLUG_ALIAS_TS2_TEXT; break;
+#if CONFIG_SFR
+	case CE_SFR: {
+		// The next role, Off after the last. Framing, hang time and byte B stay as stored
+		uint8_t role = c->sfr_flag1 ? c->sfr_a & 0x07u : 0;
+		role = (uint8_t)((role + 1u) % SFR_ROLE_NUM_STORED);
+		c->sfr_a = (uint8_t)((c->sfr_a & ~0x07u) | role);
+		c->sfr_flag1 = role != 0 ? SFR_CHANNEL_FLAG1_ENABLED : 0;
+		break;
+	}
+	case CE_SFR_SLOT:
+		if (c->sfr_flag1 && (c->sfr_a & 0x07u) != 0)
+			c->sfr_a ^= 0x20u;	// TS1 <-> TS2
+		else
+			ui_toast(TR(SFR_TOAST_PICK_ROLE_FIRST, "Pick a role first"));
+		break;
+#endif
 	case CE_SCAN: c->scan_skip = !c->scan_skip; break;
 	case CE_ECO: c->no_eco = !c->no_eco; break;
 	case CE_NUMBER: ui_toast(TR(CHAN_TOAST_NUMBER_IS_FIXED, "Save as new channel to use another number")); break;
@@ -4673,9 +4719,6 @@ static const tr_id_t info_titles[] = { TRN(TITLE_POSITION, "Position"), TRN(TITL
 // Opened in the VFO, the SFR page sets the VFO's own role (sfr.md 4): a Role row and an Inbound slot row, SELECT steps
 // each. The VFO's stored bytes are in the view's channel; the role in force (dmr.sfr_role) is off on a split or in FM
 #define SFR_VFO_UI	(ui_frame()->arg == INFO_SFR && ui_view()->vfo)
-static const tr_id_t sfr_role_names[SFR_ROLE_NUM_STORED] = { TRN(VALUE_OFF, "Off"), TRN(SFR_VALUE_USER, "User"),
-	TRN(SFR_VALUE_USER_ERDM, "User (ERDM)"), TRN(SFR_VALUE_REPEATER, "Repeater"),
-	TRN(SFR_VALUE_REPEATER_ERDM, "Repeater (ERDM style)") };
 static uint8_t sfr_vfo_a(void)
 {
 	const channel_t *c = &ui_view()->ch;

@@ -132,6 +132,10 @@ static bool vfo_from_settings(channel_t *ch)
 	ch->power = st.vfo_power == SETTINGS_UNSET8 ? CODEPLUG_POWER_DEFAULT : st.vfo_power;
 	ch->color_code = settings_vfo_cc(&st);
 	ch->timeslot = settings_vfo_ts(&st);
+	if ((st.vfo_sfr & 0x07u) != 0) {	// the VFO's SFR role: byte A only, as the radio core runs it
+		ch->sfr_flag1 = 0x02u;
+		ch->sfr_a = st.vfo_sfr;
+	}
 	return true;
 }
 

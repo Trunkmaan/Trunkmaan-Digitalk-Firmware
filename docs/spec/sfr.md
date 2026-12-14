@@ -120,7 +120,11 @@ headers, and the gap left two placeholders queued ahead of the voice (gotchas 14
 
 A channel's role comes from its codeplug bytes (`sfrChannelDecode`, `docs/spec/open-firmware-cps.md` 7.3.3: flag 1
 bit 1, SFR bytes A and B; the CPS keeps them as read, the Codeplug Editor sets them). `codeplug.c` hands them to the
-core as read (`channel_t.sfr_flag1 / sfr_a / sfr_b`); `radio_sfr_channel()` turns them into a role and an
+core as read (`channel_t.sfr_flag1 / sfr_a / sfr_b`) and writes them back with the channel. The radio's channel editor
+has an SFR role row (Off, User, User ERDM, Repeater, Repeater ERDM style; Off clears the flag) and an SFR inbound slot
+row, on a conventional DMR channel, AES DMR included, never a trunked one; framing, hang time and byte B stay as
+stored. An AES channel runs either role: a user's calls are encrypted as on any AES channel, and the repeater forwards
+the bursts as heard. The repeater role waits for the channel's key like PTT does (`sfr_rpt_wait`, `TXDENY_AES_KEY`); `radio_sfr_channel()` turns them into a role and an
 `sfrConfig_t`. A role needs one frequency: RX = TX (a user may have no TX frequency). On a two-frequency channel the
 bytes are ignored and the channel is an ordinary one.
 
