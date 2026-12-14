@@ -15,6 +15,10 @@
 
 #include "../air/air_framer.h"
 #include "../fec/conv.h"
+#include "../config.h"
+#if CONFIG_NXDN_AES
+#include "nxdn_aes.h"
+#endif
 
 // ── The frame (4.4) ──
 #define NXDN_FRAME_SYMS		192
@@ -111,6 +115,11 @@ typedef struct {
 void nxdn_vcall_build(const nxdn_vcall_t *v, uint8_t *out, uint8_t len);
 // False: not a VCALL or TX_REL
 bool nxdn_vcall_parse(const uint8_t *msg, nxdn_vcall_t *v);
+// VCALL_IV (TS 1-D figure 5.4-1): the message type, then the 64-bit seed most significant octet first; the octets
+// past it are 0. 9 octets: a superframe's SACCH message holds it whole
+#define NXDN_VCALL_IV_BYTES	9
+void nxdn_vcall_iv_build(uint64_t seed, uint8_t *out, uint8_t len);
+uint64_t nxdn_vcall_iv_seed(const uint8_t *msg);
 static inline uint8_t nxdn_msg_type(const uint8_t *msg) { return msg[0] & 0x3F; }
 
 // ── Frame fields. hard: the frame (NXDN_FRAME_BYTES), soft: one value per symbol (AIR_SOFT_OUTER at +3) or NULL ──
@@ -216,10 +225,26 @@ typedef struct {
 	bool sf_vcall_seen;
 	uint8_t ran_next;		// a SACCH's RAN other than the call's, + 1, until the next SACCH confirms it (0: none)
 	uint16_t scramble_key;		// zero disables NXDN scramble decryption
+#if CONFIG_NXDN_AES
+	// AES (docs/spec/nxdn.md 5.1). aes: the key of the call's key ID, set by the engine; NULL: none (held)
+	const aes256_ctx_t *aes;
+	nxdn_aes_session_t aes_ses;	// the session in hand's keystream, made from aes_cur with the key
+	uint64_t aes_cur;		// the seed of the session in hand ...
+	bool aes_cur_ok;		// ... once known
+	uint64_t aes_next;		// the seed a VCALL_IV gave for the session after the one in hand
+	bool aes_have_next;
+	int8_t aes_sf;			// the superframe in hand: 0 or 1 of its session, -1 not known yet
+	int8_t aes_part;		// the last SACCH part taken in it (-1: none)
+	uint32_t aes_resync;		// superframes a VCALL_IV showed in another place than counted
+#endif
 	nxdn_call_stats_t stats;
 } nxdn_call_rx_t;
 
 void nxdn_call_rx_init(nxdn_call_rx_t *c, uint8_t ran, const nxdn_call_sink_t *sink, void *ctx);
+#if CONFIG_NXDN_AES
+// The key for the call's key ID (NULL: none, its voice is held); the caller keeps it
+void nxdn_call_rx_aes_key(nxdn_call_rx_t *c, const aes256_ctx_t *aes);
+#endif
 
 // Transmit: a call's frames, built one at a time and released as they fill. ready: symbols from `first` that can
 // go now; sent: n of them went
@@ -231,6 +256,12 @@ typedef struct {
 	uint8_t sf_frame;	// frame of the superframe, 0..3
 	uint8_t nvoice;		// VCH filled in the frame in hand
 	uint16_t scramble_key;	// zero disables scrambling
+#if CONFIG_NXDN_AES
+	const aes256_ctx_t *aes;	// non-NULL: AES, from the seed nxdn_call_tx_aes gave
+	nxdn_aes_session_t aes_ses;
+	uint8_t aes_sf;			// 0 or 1: the superframe of the session in hand
+	uint8_t iv_msg[NXDN_FACCH1_BYTES];	// VCALL_IV: the header's, then the next session's
+#endif
 	uint16_t nsyms, ready, sent;
 	uint8_t msg[NXDN_FACCH1_BYTES];	// VCALL, as FACCH1 and SACCH carry it
 	uint8_t rel[NXDN_FACCH1_BYTES];	// TX_REL
@@ -238,11 +269,16 @@ typedef struct {
 } nxdn_call_tx_t;
 
 void nxdn_call_tx_begin(nxdn_call_tx_t *t, const nxdn_vcall_t *v, uint8_t ran, uint8_t dir, bool rate9600);
+#if CONFIG_NXDN_AES
+// Right after nxdn_call_tx_begin, for a VCALL whose cipher is AES: the key and the first session's seed (never 0).
+// The header then carries the VCALL_IV and every voice frame is encrypted
+void nxdn_call_tx_aes(nxdn_call_tx_t *t, const aes256_ctx_t *aes, uint64_t seed);
+#endif
 uint16_t nxdn_call_tx_ready(const nxdn_call_tx_t *t, uint16_t *first);
 const uint8_t *nxdn_call_tx_syms(const nxdn_call_tx_t *t);
 void nxdn_call_tx_sent(nxdn_call_tx_t *t, uint16_t n);
 bool nxdn_call_tx_wants_voice(const nxdn_call_tx_t *t);
-// False if the call cannot accept a voice frame or scrambling rejects its FEC.
+// False if the call cannot accept a voice frame or scrambling or encryption rejects its FEC.
 bool nxdn_call_tx_voice(nxdn_call_tx_t *t, const uint8_t ehr[NXDN_EHR_BYTES]);
 // The operator let go: the frame in hand is filled with silence (one without voice yet is not sent), then the
 // release frame

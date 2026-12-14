@@ -196,12 +196,15 @@ static const nxdn_engine_hooks_t hooks = {
 #if CONFIG_NXDN_SCRAMBLER
 	h_key,
 #endif
+#if CONFIG_NXDN_AES
+	NULL, NULL,	// no AES keys here
+#endif
 };
 
 static void encode(radio_t *x, uint8_t n)
 {
 	while (n-- && x->enc_made < VMAX) {
-		if (x->e.cfg.tx_cipher == NXDN_CIPHER_SCRAMBLE) {
+		if (x->e.cfg.tx_cipher != NXDN_CIPHER_NONE) {	// encryption needs frames whose FEC holds
 			uint8_t bits[AMBE_PARAM_BITS];
 			for (uint8_t k = 0; k < AMBE_PARAM_BITS; k++)
 				bits[k] = (uint8_t)(rng() & 1u);
@@ -325,6 +328,122 @@ static void testSystemKeys(bool rate9600)
 	CHECK(!nxdn_engine_tx_prepare(&r[0].e), "unsupported cipher refuses transmit");
 	nxdn_engine_end(&r[0].e);
 }
+
+#if CONFIG_NXDN_AES
+// AES: radio i has key ID 9 of system 2 when aes_has[i], its own 32 octets; the seed hook gives aes_seed
+static uint8_t aes_keys[2][NXDN_AES_KEY_BYTES];
+static bool aes_has[2];
+static uint64_t aes_seed;
+static bool h_aes_key(uint8_t system, uint8_t id, uint8_t key[NXDN_AES_KEY_BYTES], void *ctx)
+{
+	uint8_t i = (uint8_t)((radio_t *)ctx - r);
+
+	if (system != 2 || id != 9 || !aes_has[i])
+		return false;
+	memcpy(key, aes_keys[i], NXDN_AES_KEY_BYTES);
+	return true;
+}
+static uint64_t h_aes_seed(void *ctx)
+{
+	(void)ctx;
+	return aes_seed;
+}
+static const nxdn_engine_hooks_t aes_hooks = {
+	.rx_start = h_start, .rx_update = h_update, .rx_voice = h_voice, .rx_end = h_end, .tx_voice = h_tx_voice,
+	.aes_key = h_aes_key, .aes_seed = h_aes_seed,
+};
+
+// The frames on air (as the receiver's framer gets them) are not the frames made: radio 1 without the key hears none
+static void testAes(bool rate9600)
+{
+	static const uint8_t valid_silence[9] = { 0xb9, 0xe8, 0x81, 0x52, 0x61, 0x73, 0x00, 0x2a, 0x6b };
+	nxdn_engine_cfg_t tx = base_cfg(rate9600), rx = base_cfg(rate9600);
+	const char *name = rate9600 ? "9600" : "4800";
+	nxdn_engine_view_t view;
+	uint16_t first, bad, n;
+
+	tx.tx_cipher = NXDN_CIPHER_AES;
+	tx.tx_key_id = 9;
+	tx.silence = rx.silence = valid_silence;
+	tx.system = rx.system = 2;
+	for (uint8_t k = 0; k < NXDN_AES_KEY_BYTES; k++)
+		aes_keys[0][k] = aes_keys[1][k] = (uint8_t)(0x40 + k);
+	aes_has[0] = aes_has[1] = true;
+	aes_seed = 0xABCDEF1234567890ull;
+
+	// 6 s: eight sessions and more, each with the seed the one before leads to
+	begin(0, &tx, &aes_hooks);
+	begin(1, &rx, &aes_hooks);
+	over(200, 0, 0);
+	bad = check_order(&r[1], &r[0], &first);
+	CHECK(r[1].starts == 1 && r[1].ends == 1 && r[1].call.vcall.cipher == NXDN_CIPHER_AES && r[1].call.vcall.key_id == 9 &&
+	      r[1].call.iv, "%s: AES call heard: starts %u cipher %u", name, r[1].starts, r[1].call.vcall.cipher);
+	CHECK(bad == 0 && first == 0 && r[1].nvoice >= r[0].enc_made, "%s: AES voice decrypted: made %u heard %u, %u wrong",
+	      name, r[0].enc_made, r[1].nvoice, bad);
+	CHECK(r[1].e.rx.aes_resync == 0, "%s: no resync", name);
+	nxdn_engine_end(&r[1].e);
+
+	// The same over to a radio with another key in ID 9: its voice is noise, not the frames made
+	aes_keys[1][0] ^= 1;
+	begin(1, &rx, &aes_hooks);
+	r[0].enc_made = r[0].enc_taken = 0;
+	over(60, 0, 0);
+	CHECK(r[1].starts == 1 && check_order(&r[1], &r[0], &first) > 10, "%s: another key decrypts to other frames", name);
+	aes_keys[1][0] ^= 1;
+	nxdn_engine_end(&r[1].e);
+
+	// No key for the call's ID: not played, the cipher and ID shown
+	aes_has[1] = false;
+	begin(1, &rx, &aes_hooks);
+	r[0].enc_made = r[0].enc_taken = 0;
+	over(30, 0, 0);
+	nxdn_engine_view(&r[1].e, &view);
+	CHECK(r[1].starts == 0 && r[1].nvoice == 0 && view.rx.vcall.cipher == NXDN_CIPHER_AES && view.rx.vcall.key_id == 9,
+	      "%s: AES without the key is held", name);
+	nxdn_engine_end(&r[1].e);
+	aes_has[1] = true;
+
+	// Late entry 1 s in: the voice starts with the first session whose seed it has, in order
+	begin(1, &rx, &aes_hooks);
+	r[0].enc_made = r[0].enc_taken = 0;
+	CHECK(nxdn_engine_tx_prepare(&r[0].e), "prime");
+	prov[0].keyed = true;
+	CHECK(nxdn_engine_tx_go(&r[0].e), "go");
+	nxdn_engine_end(&r[1].e);
+	for (n = 0; n < 400; n++) {
+		if (n == 33)
+			begin(1, &rx, &aes_hooks);
+		if (n == 150)
+			nxdn_engine_tx_stop(&r[0].e);
+		if (n < 150)
+			encode(&r[0], (uint8_t)(1 + (n & 1)));
+		steps(1);
+		if (nxdn_engine_tx_state(&r[0].e) == AIR_TX_DONE) {
+			prov[0].keyed = false;
+			nxdn_engine_tx_clear(&r[0].e);
+			break;
+		}
+	}
+	steps(20);
+	bad = check_order(&r[1], &r[0], &first);
+	printf("  %s AES late entry at 990 ms: first frame heard %u of %u, %u wrong\n", name, first, r[0].enc_made, bad);
+	CHECK(r[1].starts == 1 && r[1].call.late && bad == 0 && first >= 40 && first <= 49 + 40 + 48 && r[1].nvoice > 20,
+	      "%s: AES late entry: starts %u late %u first %u heard %u", name, r[1].starts, r[1].call.late, first, r[1].nvoice);
+	nxdn_engine_end(&r[0].e);
+	nxdn_engine_end(&r[1].e);
+
+	// Transmit never goes out in the clear: no key, or no seed, refuses it
+	aes_has[0] = false;
+	begin(0, &tx, &aes_hooks);
+	CHECK(!nxdn_engine_tx_prepare(&r[0].e), "%s: AES without its key refuses transmit", name);
+	nxdn_engine_end(&r[0].e);
+	aes_has[0] = true;
+	aes_seed = 0;
+	begin(0, &tx, &aes_hooks);
+	CHECK(!nxdn_engine_tx_prepare(&r[0].e), "%s: AES without a seed refuses transmit", name);
+	nxdn_engine_end(&r[0].e);
+}
+#endif
 
 static void testCall(bool rate9600)
 {
@@ -769,6 +888,10 @@ int main(void)
 {
 	testSystemKeys(false);
 	testSystemKeys(true);
+#if CONFIG_NXDN_AES
+	testAes(false);
+	testAes(true);
+#endif
 	testCall(false);
 	testCall(true);
 	testSquelch();

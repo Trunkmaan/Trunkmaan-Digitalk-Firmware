@@ -22,7 +22,7 @@ State:
 | Channel editor on the radio | written, host tested: RAN, rate, group, unit ID ([ui.md](ui.md) 2.1) |
 | On air | transmit checked off air on a radio at both rates (`test_nxdn_tx_off_air`); receive checked at both rates with a bench transmitter, speech frames through the vocoder included (`test_nxdn_rx_from_bench`, `test_nxdn_rx_speech`); the sound at the speaker checked by ear on the HR_C6000 radios, where it goes through the prompt FIFO ([gotchas.md](gotchas.md) 1.14) |
 | NXDN Scrambler, 4800 and 9600 EHR | implemented and host tested; [checked on air](../feature-matrix.md) against another radio running RadioFoundry and a commercial portable |
-| AES-256 voice, 4800 and 9600 EHR (5.1) | the keystream (`core/nxdn/nxdn_aes.c`, `CONFIG_NXDN_AES`) written and checked against TS 1-D's test vectors; the call layer, keys and the radio's mode not written yet, so AES calls are still recognized and not played |
+| AES-256 voice, 4800 and 9600 EHR (5.1) | the keystream (`core/nxdn/nxdn_aes.c`, `CONFIG_NXDN_AES`) checked against TS 1-D's test vectors; calls sent and heard by the call layer and engine, host-tested; keys and the radio's mode not written yet, so the radio still holds AES calls and refuses AES transmit |
 | 9600 bit/s full-rate voice (EFR), data, trunking, DES | not written (10). Unsupported encrypted calls are recognized and not played |
 
 ## 1. On air
@@ -204,6 +204,21 @@ The vocoder bits are those the scrambler takes (5): FEC corrected on receive bef
 (7.2.1.3) and the first data vector's keystream (7.2.2.3), which shows the same skipped first block. EFR (72-bit
 vocoder frames) is out of scope, as for clear calls.
 
+**Receive** (`nxdn_call.c`). Each superframe starts when its SACCH part is no later than the last one taken. The
+session's place comes from the superframe's whole SACCH message: a VCALL is the first superframe of a session, a
+VCALL_IV the second. A lost message leaves the count running. The first session's seed is the header's VCALL_IV; each
+later one is the seed the one before leads to, checked against the VCALL_IV that announced it. A receiver that joins
+late has no seed until the first VCALL_IV, so it holds voice until the session after it. A place other than counted
+(superframes lost) drops the seed until the next VCALL_IV. Voice is decrypted only in a superframe frame with a good
+SACCH, as for the scrambler, and only with the call's key: the engine asks for the system's key of the VCALL's key ID
+and holds the call without one. The VCALL_IV of an AES call does not stop it being played.
+
+**Transmit**. The engine refuses PTT on an AES channel without the key or without a first seed (`aes_seed` hook:
+never 0, and never one sent before with the key as far as the radio can tell). The header carries the VCALL in the
+first FACCH1 and the VCALL_IV in the second. Superframes alternate the VCALL and the next session's VCALL_IV in the
+SACCH, and each session encrypts with the seed the one before leads to. At 9600 bit/s the FACCH1 frames still carry
+the VCALL. The engine wipes the transmit key schedule and keystream at the over's end, and every key when the channel closes.
+
 ## 6. The radio core (`core/radio/radio_nxdn.c`)
 
 `RADIO_MODE_NXDN` runs the engine on the board's air interface with the board in its digital mode and the DMR stack
@@ -301,7 +316,7 @@ The radio core needs from a board: a provider (`board_t.air`) whose fit takes 24
 | `tests/host/nxdnTest.c` | the scrambler against its register, the syncs, the LICH and its parity, SACCH and FACCH1 round trips through errors and CRC checks, VCH places, the 7.2.1 FEC frames, messages; calls through the framer: clear, RAN squelch, RAN 0, late entry, a superframe VCALL that one superframe alone does not change, a RAN that one SACCH alone does not change, LICH coasting, symbol errors, a header sync with an error, encrypted, 9600 bit/s |
 | `tests/host/nxdnAesTest.c` | AES-256 (5.1) against TS 1-D v1.3: the IV generator (7.2.3), the EHR voice vector over two superframes (7.2.1.3), the data vector's keystream (7.2.2.3), FEC correction, invalid positions |
 | `tests/host/nxdnScrambleTest.c` | the complete TS 1-D v1.3 scramble vectors for EHR voice (7.2.1.1) and UDCH user data (7.2.2.1), plus FEC correction and invalid inputs |
-| `tests/host/nxdnEngineTest.c` | two engines on made-up providers at both rates: a call heard with its fields and voice in order, an encoder stall covered by silence, no underruns, late entry, group and individual squelch, a squelch change mid-call, an abort, another RAN, RAN 0, an encrypted call; a call through a modeled discriminator tap and the soft modem at 2400 symbols/s, eight calls per noise level |
+| `tests/host/nxdnEngineTest.c` | two engines on made-up providers at both rates: a call heard with its fields and voice in order, an encoder stall covered by silence, no underruns, late entry, group and individual squelch, a squelch change mid-call, an abort, another RAN, RAN 0, an encrypted call; AES calls (5.1): decrypted across eight sessions, another key gives other frames, no key holds the call, late entry from the next session, PTT refused without a key or seed; a call through a modeled discriminator tap and the soft modem at 2400 symbols/s, eight calls per noise level |
 | `tests/host/radioCoreTest.c` (`radioCoreTestNxdn`, `radioCoreTestP25Nxdn`) | the radio core against an NXDN engine on a fake provider: a call heard, its voice in order to the vocoder, another RAN, group squelch; PTT heard by the far engine with the settings, settings sent mid-transmission, 4800 bit/s, a TX-only and an RX-only fit, no fit, the time-out; the mode by request, the debug link and the VFO saved; P25 and NXDN in turn in the same memory; a zone scan over a stored NXDN channel: a stop with nothing on air, held on a late entry to its group, not on another group or RAN, never a stop at a rate the provider can't receive (`test_nxdn_scan`); dual watch with it as B: a hold on its group's call, not on another group, refused at such a rate, and with P25 on A one engine at a time (`test_nxdn_dual`) |
 | `tests/host/uiFlowTest.c` | the mode tile's order, the home screen in NXDN, the FM-only tiles |
 | `tests/hil/test_nxdn.py` | on the radio: the mode switch, the settings, a stored channel written over CPS; opt-in, an over decoded off air by the SDR bench's 4FSK receiver and `nxdntool` (one HR_C6000 radio: 9600 bit/s 78 frames, outer deviation 2399 Hz; 4800 bit/s 40 frames, 1012 Hz; no CRC failure), a stored channel that transmits keyed and decoded the same way with the channel's RAN, unit and group (`test_nxdn_stored_channel_tx`), a call the bench plays received (`test_nxdn_rx_from_bench`), and one whose voice frames are a speech recording's, decoded by the vocoder: every frame into the voice path, none silent, bad or lost, the decoded PCM peaking as speech does (`test_nxdn_rx_speech`, the speech of `tests/data/voice`; on a board with a speaker FIFO also its chunks, gaps and refused blocks), and a zone scan or dual watch that holds on a stored NXDN channel when the bench calls there (`test_nxdn_scan_from_bench`, with `--allow-codeplug-write`; not yet run on a radio). They skip where the fit has no RX. Nothing measures the sound at the speaker itself |

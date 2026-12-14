@@ -269,3 +269,20 @@ bool nxdn_vcall_parse(const uint8_t *msg, nxdn_vcall_t *v)
 	}
 	return true;
 }
+
+void nxdn_vcall_iv_build(uint64_t seed, uint8_t *out, uint8_t len)
+{
+	memset(out, 0, len);
+	out[0] = NXDN_MSG_VCALL_IV;
+	for (uint8_t i = 0; i < 8; i++)
+		out[1 + i] = (uint8_t)(seed >> (56 - 8 * i));
+}
+
+uint64_t nxdn_vcall_iv_seed(const uint8_t *msg)
+{
+	uint64_t seed = 0;
+
+	for (uint8_t i = 0; i < 8; i++)
+		seed = seed << 8 | msg[1 + i];
+	return seed;
+}

@@ -49,11 +49,62 @@ static uint16_t key_for(const nxdn_engine_t *e, uint8_t cipher, uint8_t id)
 	return 0;
 }
 
+#if CONFIG_NXDN_AES
+static void wipe(void *p, unsigned n)
+{
+	volatile uint8_t *b = p;
+
+	while (n--)
+		*b++ = 0;
+}
+
+// The AES key of system key ID id into ctx; false: none
+static bool aes_for(const nxdn_engine_t *e, uint8_t id, aes256_ctx_t *ctx)
+{
+	uint8_t key[NXDN_AES_KEY_BYTES];
+	bool ok = id < NXDN_KEY_IDS && e->hooks.aes_key && e->hooks.aes_key(e->cfg.system, id, key, e->ctx);
+
+	if (ok)
+		aes256Init(ctx, key);
+	wipe(key, sizeof key);
+	return ok;
+}
+#endif
+
+// The receive keys of the call's cipher and key ID
+static void rx_keys(nxdn_engine_t *e, const nxdn_call_t *c)
+{
+	e->rx.scramble_key = key_for(e, c->vcall.cipher, c->vcall.key_id);
+#if CONFIG_NXDN_AES
+	bool aes = c->vcall.cipher == NXDN_CIPHER_AES && aes_for(e, c->vcall.key_id, &e->rx_aes);
+	nxdn_call_rx_aes_key(&e->rx, aes ? &e->rx_aes : NULL);
+	if (!aes)
+		wipe(&e->rx_aes, sizeof e->rx_aes);
+#endif
+}
+
+// Whether the call's voice can be played: clear, or encrypted with a key we have
+static bool decryptable(const nxdn_engine_t *e, const nxdn_call_t *c)
+{
+	switch (c->vcall.cipher) {
+	case NXDN_CIPHER_NONE:
+		return !c->iv;
+	case NXDN_CIPHER_SCRAMBLE:
+		return !c->iv && e->rx.scramble_key;
+#if CONFIG_NXDN_AES
+	case NXDN_CIPHER_AES:
+		return e->rx.aes != NULL;
+#endif
+	default:
+		return false;
+	}
+}
+
 static void rx_fields(nxdn_engine_t *e, const nxdn_call_t *c, bool start)
 {
 	if (start || c->vcall.cipher != e->view.rx.vcall.cipher || c->vcall.key_id != e->view.rx.vcall.key_id)
-		e->rx.scramble_key = key_for(e, c->vcall.cipher, c->vcall.key_id);
-	bool play = wanted(e, c) && !c->iv && (c->vcall.cipher == NXDN_CIPHER_NONE || e->rx.scramble_key);
+		rx_keys(e, c);
+	bool play = wanted(e, c) && decryptable(e, c);
 
 	view_begin(e);
 	e->view.rx = *c;
@@ -131,6 +182,9 @@ static void tx_fill(void *ctx)
 		uint16_t first, n = nxdn_call_tx_ready(&e->tx, &first), space;
 
 		if (nxdn_call_tx_done(&e->tx)) {
+#if CONFIG_NXDN_AES
+			wipe(&e->tx_aes, sizeof e->tx_aes);
+#endif
 			air_session_tx_finish(&e->session);
 			return;
 		}
@@ -185,6 +239,14 @@ bool nxdn_engine_begin(nxdn_engine_t *e, const hal_air_t *air, const nxdn_engine
 void nxdn_engine_end(nxdn_engine_t *e)
 {
 	air_session_close(&e->session);
+#if CONFIG_NXDN_AES
+	// No key outlives the channel
+	nxdn_aes_session_clear(&e->rx.aes_ses);
+	nxdn_aes_session_clear(&e->tx.aes_ses);
+	wipe(&e->rx_aes, sizeof e->rx_aes);
+	wipe(&e->tx_aes, sizeof e->tx_aes);
+	e->rx.aes = NULL;
+#endif
 }
 
 void nxdn_engine_retuned(nxdn_engine_t *e)
@@ -199,7 +261,7 @@ void nxdn_engine_set(nxdn_engine_t *e, const nxdn_engine_cfg_t *cfg)
 	e->cfg = *cfg;
 	e->cfg.rate9600 = rate;		// the mode is the session's: a new rate is a new session
 	e->rx.rx.ran = cfg->rx_ran;
-	e->rx.scramble_key = key_for(e, e->rx.call.vcall.cipher, e->rx.call.vcall.key_id);
+	rx_keys(e, &e->rx.call);
 	e->recheck = true;
 }
 
@@ -212,6 +274,18 @@ bool nxdn_engine_tx_prepare(nxdn_engine_t *e)
 	if (cfg->tx_inhibit)
 		return false;
 	uint16_t key = key_for(e, cipher, id);
+#if CONFIG_NXDN_AES
+	uint64_t seed = 0;
+	bool idle = air_session_tx_state(&e->session) == AIR_TX_IDLE;
+	if (cipher == NXDN_CIPHER_AES) {
+		// Never in the clear: no key or no seed refuses the over (an over begun has both)
+		if (idle && !aes_for(e, id, &e->tx_aes))
+			return false;
+		seed = idle && e->hooks.aes_seed ? e->hooks.aes_seed(e->ctx) : 0;
+		if (idle && !seed)
+			return false;
+	} else
+#endif
 	if (cipher != NXDN_CIPHER_NONE && !key)
 		return false;
 	if (!air_session_is_open(&e->session) || !(e->session.fit & AIR_FIT_TX) || !e->cfg.silence)
@@ -232,6 +306,10 @@ bool nxdn_engine_tx_prepare(nxdn_engine_t *e)
 		// A subscriber unit sends inbound, direct or through a repeater (table 5.2-2)
 		nxdn_call_tx_begin(&e->tx, &v, e->cfg.tx_ran, NXDN_DIR_INBOUND, e->cfg.rate9600);
 		e->tx.scramble_key = key;
+#if CONFIG_NXDN_AES
+		if (cipher == NXDN_CIPHER_AES)
+			nxdn_call_tx_aes(&e->tx, &e->tx_aes, seed);
+#endif
 	}
 	return air_session_tx_prime(&e->session);
 }

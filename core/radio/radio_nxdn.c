@@ -100,7 +100,7 @@ static void params(const channel_t *ch, uint16_t number, nxdn_engine_cfg_t *c)
 
 	memset(c, 0, sizeof(*c));
 	c->silence = dmr_ambe_silence;
-#if CONFIG_NXDN_SCRAMBLER
+#if CONFIG_NXDN_SCRAMBLER || CONFIG_NXDN_AES
 	c->system = CODEPLUG_SYSTEM_NONE;
 #endif
 	if (number != 0 && nxdn_conv_load(number, ch, &cc)) {
@@ -118,7 +118,7 @@ static void params(const channel_t *ch, uint16_t number, nxdn_engine_cfg_t *c)
 		c->tx_key_id = cc.tx_key_id;
 		if (ch->system != CODEPLUG_SYSTEM_NONE || c->tx_cipher != NXDN_CIPHER_NONE) {
 			uint16_t own_id;
-#if CONFIG_NXDN_SCRAMBLER
+#if CONFIG_NXDN_SCRAMBLER || CONFIG_NXDN_AES
 			c->system = ch->system;
 #endif
 			c->tx_inhibit = !nxdn_system_load(ch->system, &own_id);
@@ -222,6 +222,9 @@ static const nxdn_engine_hooks_t voice_hooks = {
 	v_start, NULL, v_voice, v_end, v_tx,
 #if CONFIG_NXDN_SCRAMBLER
 	v_key,
+#endif
+#if CONFIG_NXDN_AES
+	NULL, NULL,	// AES keys come with the key store (not yet): AES calls are held, AES PTT refused
 #endif
 };
 

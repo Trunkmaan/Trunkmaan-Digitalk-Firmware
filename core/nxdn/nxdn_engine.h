@@ -26,6 +26,13 @@ typedef struct {
 	// Resolve a key when a call needs it. Zero means unavailable.
 	uint16_t (*traffic_key)(uint8_t system, uint8_t cipher, uint8_t id, void *ctx);
 #endif
+#if CONFIG_NXDN_AES
+	// An AES key of the channel's system by key ID, into key; false: none. NULL: no AES key anywhere
+	bool (*aes_key)(uint8_t system, uint8_t id, uint8_t key[NXDN_AES_KEY_BYTES], void *ctx);
+	// The first session's seed for an AES over, from the radio task: one never sent before with the key as far as
+	// the caller can tell, never 0. 0 or NULL: PTT is refused
+	uint64_t (*aes_seed)(void *ctx);
+#endif
 } nxdn_engine_hooks_t;
 
 typedef struct {
@@ -42,7 +49,7 @@ typedef struct {
 	bool tx_inhibit;
 	uint8_t tx_cipher;
 	uint8_t tx_key_id;
-#if CONFIG_NXDN_SCRAMBLER
+#if CONFIG_NXDN_SCRAMBLER || CONFIG_NXDN_AES
 	uint8_t system;		// traffic-key system for this channel
 #endif
 	const uint8_t *silence;	// a voice frame of silence (NXDN_EHR_BYTES), from the vocoder
@@ -71,6 +78,10 @@ typedef struct {
 	volatile bool recheck;		// nxdn_engine_set changed what passes it
 	volatile uint8_t seq;		// odd while the provider's task writes view
 	nxdn_engine_view_t view;
+#if CONFIG_NXDN_AES
+	aes256_ctx_t rx_aes;		// the key of the call heard, when there is one (rx.aes points here)
+	aes256_ctx_t tx_aes;		// the channel's transmit key, for the over in hand
+#endif
 	uint8_t frame[NXDN_FRAME_BYTES];	// the framer's frame buffer ...
 	int8_t soft[NXDN_FRAME_SYMS];		// ... and its soft values, for the Viterbi decoder
 } nxdn_engine_t;
