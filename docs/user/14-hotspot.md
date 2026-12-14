@@ -110,9 +110,7 @@ Experimental: calls through a standalone SFR don't come through reliably yet, be
 fails, on which radio, and the workarounds are in [Known issues by radio](../spec/sfr.md#6-known-issues-by-radio).
 
 A channel can be a single frequency repeater, or a radio using one, without a host. Set the channel's SFR role in the
-Codeplug Editor, or on the radio with the channel's **SFR role** and **SFR inbound slot** rows. The channel must have
-one frequency (receive = transmit). AES DMR channels work with both roles. A repeater on an AES channel starts once
-the radio has the channel's key, as PTT needs it.
+Codeplug Editor. The channel must have one frequency (receive = transmit).
 
 The VFO can take a role too, with no codeplug change. In the DMR VFO open **Tools > Single-freq repeater**: **Role**
 steps through Off, User, User (ERDM), Repeater and Repeater (ERDM style); **Inbound slot** switches TS1 and TS2. The

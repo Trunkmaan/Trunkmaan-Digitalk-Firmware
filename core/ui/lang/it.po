@@ -2213,26 +2213,6 @@ msgid "No channels"
 msgstr "Nessun canale"
 
 #: core/ui/ui_menus.c
-msgctxt "SFR_VALUE_USER"
-msgid "User"
-msgstr "Utente"
-
-#: core/ui/ui_menus.c
-msgctxt "SFR_VALUE_USER_ERDM"
-msgid "User (ERDM)"
-msgstr "Utente (ERDM)"
-
-#: core/ui/ui_menus.c
-msgctxt "SFR_VALUE_REPEATER"
-msgid "Repeater"
-msgstr "Ripetitore"
-
-#: core/ui/ui_menus.c
-msgctxt "SFR_VALUE_REPEATER_ERDM"
-msgid "Repeater (ERDM style)"
-msgstr "Ripetitore (stile ERDM)"
-
-#: core/ui/ui_menus.c
 msgctxt "CHAN_TITLE_NEW"
 msgid "New Channel"
 msgstr "Nuovo canale"
@@ -2341,16 +2321,6 @@ msgstr "Alias parlante TS1"
 msgctxt "CHAN_LABEL_TALKER_ALIAS_TS2"
 msgid "Talker alias TS2"
 msgstr "Alias parlante TS2"
-
-#: core/ui/ui_menus.c
-msgctxt "CHAN_LABEL_SFR_ROLE"
-msgid "SFR role"
-msgstr "Ruolo SFR"
-
-#: core/ui/ui_menus.c
-msgctxt "CHAN_LABEL_SFR_INBOUND_SLOT"
-msgid "SFR inbound slot"
-msgstr "TS ingresso SFR"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_TX_TIMEOUT"
@@ -2501,11 +2471,6 @@ msgstr "Broadcast: solo ricezione"
 msgctxt "WHY_TONES_NOT_IN_BUILD"
 msgid "Tones: not in this build"
 msgstr "Toni: non in questa build"
-
-#: core/ui/ui_menus.c
-msgctxt "SFR_TOAST_PICK_ROLE_FIRST"
-msgid "Pick a role first"
-msgstr "Scegli prima un ruolo"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_TOAST_NUMBER_IS_FIXED"
@@ -2853,6 +2818,26 @@ msgid "Single-Freq Repeater"
 msgstr "Ripetitore freq. unica"
 
 #: core/ui/ui_menus.c
+msgctxt "SFR_VALUE_USER"
+msgid "User"
+msgstr "Utente"
+
+#: core/ui/ui_menus.c
+msgctxt "SFR_VALUE_USER_ERDM"
+msgid "User (ERDM)"
+msgstr "Utente (ERDM)"
+
+#: core/ui/ui_menus.c
+msgctxt "SFR_VALUE_REPEATER"
+msgid "Repeater"
+msgstr "Ripetitore"
+
+#: core/ui/ui_menus.c
+msgctxt "SFR_VALUE_REPEATER_ERDM"
+msgid "Repeater (ERDM style)"
+msgstr "Ripetitore (stile ERDM)"
+
+#: core/ui/ui_menus.c
 msgctxt "POS_BODY_NO_GPS_OR_OFF"
 msgid "No GPS, or it is off (Settings > Location)"
 msgstr "Niente GPS, o spento (Impostazioni > Posizione)"
@@ -3036,6 +3021,11 @@ msgstr "Passa USB a rete"
 msgctxt "HOTSPOT_ROW_STOP"
 msgid "Stop hotspot"
 msgstr "Ferma hotspot"
+
+#: core/ui/ui_menus.c
+msgctxt "SFR_TOAST_PICK_ROLE_FIRST"
+msgid "Pick a role first"
+msgstr "Scegli prima un ruolo"
 
 #: core/ui/ui_menus.c
 msgctxt "USBNET_WHY_NOT_ON_RADIO"

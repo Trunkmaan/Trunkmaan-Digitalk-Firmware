@@ -147,21 +147,6 @@ static void test_encode(void)
 	d.tone_burst = false;
 	codeplug_openfw_encode(&d, r);
 	CHECK(r[0x2A] == 0x85);
-	// The channel editor's SFR role and inbound slot reach byte A and the flag; byte B's SFR bits too, its burst and
-	// CRC bits left alone. Off clears the flag and keeps the bytes, which nothing reads then
-	d.sfr_a = 0x21;		// User, inbound TS2
-	d.sfr_b = 0x83;		// outbound color code 3
-	codeplug_openfw_encode(&d, r);
-	CHECK(r[0x25] == 0x21 && r[0x2A] == 0x83 && (r[0x26] & 0x02));
-	CHECK(codeplug_openfw_decode(r, &d) && d.sfr_flag1 != 0 && d.sfr_a == 0x21 && d.sfr_b == 0x83);
-	d.sfr_flag1 = 0;
-	codeplug_openfw_encode(&d, r);
-	CHECK((r[0x26] & 0x02) == 0 && r[0x25] == 0x21 && r[0x2A] == 0x83);
-	CHECK(codeplug_openfw_decode(r, &d) && d.sfr_flag1 == 0 && d.sfr_a == 0);
-	r[0x26] |= 0x02u;
-	r[0x25] = 0x0B;
-	r[0x2A] = 0x85;
-	CHECK(codeplug_openfw_decode(r, &d) && d.sfr_flag1 != 0);
 	// Read without the SFR flag too: a channel with no SFR has the burst
 	r[0x26] &= (uint8_t)~0x02u;
 	r[0x2A] = 0x40;
