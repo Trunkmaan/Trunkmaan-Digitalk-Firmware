@@ -142,6 +142,14 @@ run: run-nxdn-scramble
 run-nxdn-scramble: nxdnScrambleTest
 	./nxdnScrambleTest
 .PHONY: run-nxdn-scramble
+TESTS   += nxdnAesTest
+nxdnAesTest: nxdnAesTest.c $(CORE)/nxdn/nxdn_aes.c $(CORE)/nxdn/nxdn_aes.h $(CORE)/crypto/aes256.c $(CORE)/dmr/ambe/ambeFec.c
+	$(CC) $(CFLAGS) -DCONFIG_NXDN_AES=1 -Wshadow -o $@ nxdnAesTest.c $(CORE)/nxdn/nxdn_aes.c $(CORE)/crypto/aes256.c \
+		$(CORE)/dmr/ambe/ambeFec.c
+run: run-nxdn-aes
+run-nxdn-aes: nxdnAesTest
+	./nxdnAesTest
+.PHONY: run-nxdn-aes
 nxdnTest: nxdnTest.c $(NXDN) $(wildcard $(CORE)/nxdn/*.h) $(CORE)/air/air_framer.c $(FEC) $(CORE)/dmr/ambe/ambeFec.c
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ nxdnTest.c $(NXDN) $(CORE)/air/air_framer.c $(FEC) $(CORE)/dmr/ambe/ambeFec.c
 nxdnEngineTest: nxdnEngineTest.c $(CORE)/nxdn/nxdn_engine.c $(NXDN) $(CORE)/nxdn/nxdn_scramble.c $(CORE)/dmr/ambe/ambeFec.c $(wildcard $(CORE)/nxdn/*.h) $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(FEC)

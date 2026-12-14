@@ -22,7 +22,8 @@ State:
 | Channel editor on the radio | written, host tested: RAN, rate, group, unit ID ([ui.md](ui.md) 2.1) |
 | On air | transmit checked off air on a radio at both rates (`test_nxdn_tx_off_air`); receive checked at both rates with a bench transmitter, speech frames through the vocoder included (`test_nxdn_rx_from_bench`, `test_nxdn_rx_speech`); the sound at the speaker checked by ear on the HR_C6000 radios, where it goes through the prompt FIFO ([gotchas.md](gotchas.md) 1.14) |
 | NXDN Scrambler, 4800 and 9600 EHR | implemented and host tested; [checked on air](../feature-matrix.md) against another radio running RadioFoundry and a commercial portable |
-| 9600 bit/s full-rate voice (EFR), data, trunking, DES and AES | not written (10). Unsupported encrypted calls are recognized and not played |
+| AES-256 voice, 4800 and 9600 EHR (5.1) | the keystream (`core/nxdn/nxdn_aes.c`, `CONFIG_NXDN_AES`) written and checked against TS 1-D's test vectors; the call layer, keys and the radio's mode not written yet, so AES calls are still recognized and not played |
+| 9600 bit/s full-rate voice (EFR), data, trunking, DES | not written (10). Unsupported encrypted calls are recognized and not played |
 
 ## 1. On air
 
@@ -174,7 +175,7 @@ NXDN Conventional system channel the receiver selects the system key by those fi
 when no matching key is available. Transmit uses the channel's selected key and refuses PTT if it is unavailable.
 See [NXDN in the codeplug](nxdn-codeplug.md). RX corrects FEC before descrambling and holds a frame with
 uncorrectable protected bits. TX drops a vocoder frame that fails FEC and uses scrambled silence if the air
-queue needs a replacement frame. DES and AES remain unsupported. The scrambling is unauthenticated and an
+queue needs a replacement frame. DES remains unsupported; AES is in 5.1. The scrambling is unauthenticated and an
 incorrect key cannot be detected. Scrambled voice was checked on air against another radio running RadioFoundry and a commercial portable. See the [feature matrix](../feature-matrix.md).
 
 | Item | State |
@@ -182,6 +183,26 @@ incorrect key cannot be detected. Scrambled voice was checked on air against ano
 | Bit order | settled: the standard's FEC test frames (7.2.1) are what `ambeFecEncode` gives for their parameter bits (`nxdnTest`), so the VCH is the DMR frame bit for bit |
 | Silence | the DMR side's silence frame (`dmr_ambe_silence`), which is 7.2.1's second test frame |
 | 9600 bit/s full rate (EFR, 144-bit VCH, 7200 bit/s) | out of scope: such calls are held, not played |
+
+### 5.1 AES-256
+
+TS 1-D 5.3.3 and 5.4.4.2, cipher type 3 in the VCALL, with `CONFIG_NXDN_AES`. The keystream layer is
+`core/nxdn/nxdn_aes.c` on the shared AES-256 cipher (`core/crypto/aes256.c`).
+
+| Part | Layout |
+|---|---|
+| Key | 256 bits, chosen by the VCALL's 6-bit key ID |
+| Session | two superframes (8 frames, 32 VCH positions), each with its own IV. The header frame's FACCH1 carries the VCALL and the VCALL_IV of the first session; from the first superframe on, the SACCH alternates: the VCALL in the first superframe of a session, the VCALL_IV with the next session's seed in the second |
+| Seed | 64 bits, the VCALL_IV's information element, most significant bit first. How a transmitter picks the first one is not specified |
+| IV generator | a 64-stage LFSR of 1 + X^15 + X^27 + X^38 + X^46 + X^62 + X^64, shifting toward the most significant bit, which is its output; the feedback (the XOR of register bits 63, 61, 45, 37, 26 and 14) enters at bit 0. Loaded with the seed and shifted 64 times |
+| IV | 128 bits: the seed, then the 64 bits the shifts output. The register after the shifts is the next session's seed |
+| Keystream | AES-256 in OFB mode from the IV. The first output block is not used; from the second on, the keystream's bits go onto the 49 vocoder bits of each VCH position in order, most significant bit of each block first (13 blocks a session, the last one's first 32 bits) |
+| 9600 bit/s | FACCH1 frames keep their positions' share of the keystream unused, as for the scrambler |
+
+The vocoder bits are those the scrambler takes (5): FEC corrected on receive before decryption, encoded again after.
+`tests/host/nxdnAesTest.c` checks the IV generator's eight outputs (TS 1-D 7.2.3), the two-superframe EHR vector
+(7.2.1.3) and the first data vector's keystream (7.2.2.3), which shows the same skipped first block. EFR (72-bit
+vocoder frames) is out of scope, as for clear calls.
 
 ## 6. The radio core (`core/radio/radio_nxdn.c`)
 
@@ -278,6 +299,7 @@ The radio core needs from a board: a provider (`board_t.air`) whose fit takes 24
 |---|---|
 | `tests/host/fecTest.c` (`test_conv`) | the Viterbi decoder: clean, punctured, soft against hard in noise |
 | `tests/host/nxdnTest.c` | the scrambler against its register, the syncs, the LICH and its parity, SACCH and FACCH1 round trips through errors and CRC checks, VCH places, the 7.2.1 FEC frames, messages; calls through the framer: clear, RAN squelch, RAN 0, late entry, a superframe VCALL that one superframe alone does not change, a RAN that one SACCH alone does not change, LICH coasting, symbol errors, a header sync with an error, encrypted, 9600 bit/s |
+| `tests/host/nxdnAesTest.c` | AES-256 (5.1) against TS 1-D v1.3: the IV generator (7.2.3), the EHR voice vector over two superframes (7.2.1.3), the data vector's keystream (7.2.2.3), FEC correction, invalid positions |
 | `tests/host/nxdnScrambleTest.c` | the complete TS 1-D v1.3 scramble vectors for EHR voice (7.2.1.1) and UDCH user data (7.2.2.1), plus FEC correction and invalid inputs |
 | `tests/host/nxdnEngineTest.c` | two engines on made-up providers at both rates: a call heard with its fields and voice in order, an encoder stall covered by silence, no underruns, late entry, group and individual squelch, a squelch change mid-call, an abort, another RAN, RAN 0, an encrypted call; a call through a modeled discriminator tap and the soft modem at 2400 symbols/s, eight calls per noise level |
 | `tests/host/radioCoreTest.c` (`radioCoreTestNxdn`, `radioCoreTestP25Nxdn`) | the radio core against an NXDN engine on a fake provider: a call heard, its voice in order to the vocoder, another RAN, group squelch; PTT heard by the far engine with the settings, settings sent mid-transmission, 4800 bit/s, a TX-only and an RX-only fit, no fit, the time-out; the mode by request, the debug link and the VFO saved; P25 and NXDN in turn in the same memory; a zone scan over a stored NXDN channel: a stop with nothing on air, held on a late entry to its group, not on another group or RAN, never a stop at a rate the provider can't receive (`test_nxdn_scan`); dual watch with it as B: a hold on its group's call, not on another group, refused at such a rate, and with P25 on A one engine at a time (`test_nxdn_dual`) |
@@ -323,4 +345,4 @@ its CRC and frame whitening against the clauses. The NXDN Scrambler uses the pub
 ## 10. Not written
 
 Changing an NXDN channel's squelch on the radio, 9600 bit/s full rate, data (UDCH, short data), trunking (RCCH), status and other supplementary messages,
-DES and AES encryption, a transmit filter in a provider.
+DES encryption, AES on the air (5.1: calls, keys, the radio's mode), a transmit filter in a provider.
