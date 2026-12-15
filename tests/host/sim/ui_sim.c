@@ -55,6 +55,7 @@
 //   battery:<pct>       the battery reads pct; offfailed: auto power off couldn't switch off
 //   foreign             the codeplug is another firmware's: a channel write asks first (codeplug-foreign)
 //   aeskeys             system 3 is a DMR AES one holding traffic keys 0 and 7 (the channel editor's AES key row)
+//   nxdnaes             system 5 is an NXDN one holding NXDN AES keys 4 and 12 (NXDN AES in the Mode row and tile)
 //   datadeny:<d>[,<p>]  why the channel can't send data now: view.data_deny d, packet_deny p (default d), each none,
 //                       aes_key, not_dmr or data_encrypted
 //   nobattery           the board has no battery (CAP_NO_BATTERY), until the next reset
@@ -1999,6 +2000,8 @@ bool ui_svc_vfo_sfr(uint8_t a)
 bool ui_svc_mode(uint8_t mode)
 {
 	retune();
+	channel_set_aes_ref(&view.ch, (mode & RADIO_MODE_AES) != 0 ? 1u : 0u);	// NXDN AES (radio_sm.c mode_request)
+	mode &= (uint8_t)~RADIO_MODE_AES;
 	view.ch.mode = mode;
 	view.dmr.active = mode == RADIO_MODE_DMR;
 	if (view.vfo) {
@@ -2672,6 +2675,28 @@ void ui_svc_next_aes_key(channel_t *c)
 }
 #endif
 
+#if CONFIG_NXDN_AES
+static bool sim_nxdn_aes;	// nxdnaes
+
+// The NXDN AES keys as nxdn_codeplug.c steps them: system 5 (index 4), key IDs 4 and 12
+static const uint8_t sim_nxdn_ids[] = { 4, 12 };
+uint8_t ui_svc_nxdn_aes_keys(void)
+{
+	return sim_nxdn_aes ? 2u : 0u;
+}
+
+bool ui_svc_nxdn_aes_key_next(uint8_t *system, uint8_t *id)
+{
+	for (unsigned i = 0; sim_nxdn_aes && i < 2; i++)
+		if (*system == CODEPLUG_SYSTEM_NONE || *system < 4 || (*system == 4 && *id < sim_nxdn_ids[i])) {
+			*system = 4;
+			*id = sim_nxdn_ids[i];
+			return true;
+		}
+	return false;
+}
+#endif
+
 void sim_reset(const sim_geom_t *g, sim_map_t map)
 {
 	emergency_on = false;
@@ -2714,6 +2739,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	memset(&sim_rec, 0, sizeof sim_rec);
 #if CONFIG_DMR_AES
 	sim_aes_keys = false;
+#endif
+#if CONFIG_NXDN_AES
+	sim_nxdn_aes = false;
 #endif
 #if CONFIG_SATELLITE_TLE
 	sim_satellite_predicting = false;
@@ -3775,6 +3803,12 @@ static bool run_token(char *t, char *err, size_t len)
 #if CONFIG_DMR_AES
 	if (strcmp(t, "aeskeys") == 0) {
 		sim_aes_keys = true;
+		return true;
+	}
+#endif
+#if CONFIG_NXDN_AES
+	if (strcmp(t, "nxdnaes") == 0) {
+		sim_nxdn_aes = true;
 		return true;
 	}
 #endif

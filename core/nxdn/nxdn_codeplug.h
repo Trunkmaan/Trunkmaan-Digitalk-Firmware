@@ -25,13 +25,17 @@ typedef struct {
 	uint8_t rx_ran;		// 0: every RAN
 	uint8_t tx_ran;
 	uint8_t squelch;	// NXDN_SQUELCH_*
+	uint8_t tx_cipher;	// block byte 3: NXDN_CIPHER_*, absent = clear
+	uint8_t tx_key_ref;	// 1 + block byte 4 (the key ID, 0 to 63); 0: absent
 } nxdn_conv_t;
 
 // Decode len bytes of a block (a short one, or none, takes the defaults); never fails: a value out of range is read as
 // its default
 void nxdn_conv_decode(const uint8_t *b, int len, nxdn_conv_t *out);
-// The block for c (NXDN_CP_CONV_LEN bytes): a TX RAN equal to its default is stored as "default"
-void nxdn_conv_encode(const nxdn_conv_t *c, uint8_t out[NXDN_CP_CONV_LEN]);
+// The block for c: a TX RAN equal to its default is stored as "default". NXDN_CP_CONV_LEN bytes, and the cipher and
+// key ID (5 bytes, NXDN_CP_CONV_KEY_LEN) when c has a cipher or a key ID; returns the length
+#define NXDN_CP_CONV_KEY_LEN	5u
+uint8_t nxdn_conv_encode(const nxdn_conv_t *c, uint8_t out[NXDN_CP_CONV_KEY_LEN]);
 // The radio-wide unit ID from the kind's record (len bytes, -1 = none): when unset or out of range the DMR ID where it
 // fits, else 1
 uint16_t nxdn_unit_id_decode(const uint8_t *b, int len, uint32_t dmr_id);
@@ -42,8 +46,6 @@ typedef struct {
 	uint16_t unit_id;
 	uint16_t target;	// group or unit
 	bool target_unit;	// target is a unit (a private contact)
-	uint8_t tx_cipher;	// absent: clear on a system channel
-	uint8_t tx_key_id;	// NXDN_KEY_IDS: absent
 } nxdn_conv_cfg_t;
 // Channel number's set-up from its tag, the radio-wide record and its record ch (read by codeplug_channel); false when
 // it isn't a live NXDN channel
@@ -55,6 +57,11 @@ bool nxdn_system_load(uint8_t system, uint16_t *own_id);
 uint16_t nxdn_system_key(uint8_t system, uint8_t cipher, uint8_t id);
 #endif
 #if CONFIG_NXDN_AES
+// The NXDN AES keys in order of system, then key ID: the one after *system / *id (*system CODEPLUG_SYSTEM_NONE: the
+// first) into them; false when there is none after. Reads the records' headers only
+bool nxdn_aes_key_next(uint8_t *system, uint8_t *id);
+// How many there are (to 255)
+uint8_t nxdn_aes_key_count(void);
 // The NXDN system's AES-256 key of key ID id (algorithm 3, 32 octets) into key; false when missing or invalid. The
 // caller wipes key
 #define NXDN_CP_AES_KEY_BYTES	32u

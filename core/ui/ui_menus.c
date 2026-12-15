@@ -2713,14 +2713,14 @@ static const struct { uint8_t off, len, bit; } ced_fields[CE_ZONES] = {
 // The Mode row's steps, in the order OK goes through them (channel-modes.md 2.4): the plain modes, the air modes, then
 // a kind of its own (a trunked channel). Each is offered where it can run; the step back to the one the channel was
 // opened with restores it as stored (its system, its NAC or RAN), so a slip never costs a channel its mode
-enum { CED_FM, CED_DMR, CED_P25, CED_NXDN, CED_KIND, CED_STEPS };
+enum { CED_FM, CED_DMR, CED_P25, CED_NXDN, CED_NXDN_AES, CED_KIND, CED_STEPS };
 
 static uint8_t ced_step_of(const channel_t *ch)
 {
 	if (ced_is_p25(ch))
 		return CED_P25;
 	if (ced_is_nxdn(ch))
-		return CED_NXDN;
+		return CONFIG_NXDN_AES && channel_aes_ref(ch) != 0 ? CED_NXDN_AES : CED_NXDN;	// aes_ref: ced_air_read
 	if (ch->kind != CODEPLUG_KIND_NONE)
 		return CED_KIND;
 	return CONFIG_DMR && ch->mode == RADIO_MODE_DMR ? CED_DMR : CED_FM;
@@ -2744,6 +2744,10 @@ static bool ced_step_ok(uint8_t s, bool listen)
 		return !listen && (orig || (!into && (feats() & UI_FEAT_P25) != 0));
 	case CED_NXDN:
 		return !listen && (orig || (!into && (feats() & UI_FEAT_NXDN) != 0));
+	case CED_NXDN_AES:
+		// Only with a key loaded (nxdn.md 6.5): without one the channel could never transmit
+		return CONFIG_NXDN_AES && !listen &&
+		       (orig || (!into && (feats() & UI_FEAT_NXDN) != 0 && ui_svc_nxdn_aes_keys() != 0));
 	default:
 		return !listen && orig;
 	}
@@ -2753,10 +2757,12 @@ static bool ced_step_ok(uint8_t s, bool listen)
 // default settings (Save writes its tag)
 static void ced_step_set(channel_t *c, uint8_t s)
 {
+	bool was_nxdn = ced_is_nxdn(c);
 	if (s == ced_step_of(&ced_orig)) {
 		c->kind = ced_orig.kind;
 		c->system = ced_orig.system;
 		c->mode = ced_orig.mode;
+		channel_set_aes_ref(c, channel_aes_ref(&ced_orig));
 #if CONFIG_P25 || CONFIG_NXDN
 		ced_air = ced_air_orig;
 #endif
@@ -2764,6 +2770,7 @@ static void ced_step_set(channel_t *c, uint8_t s)
 	}
 	c->kind = CODEPLUG_KIND_NONE;
 	c->system = CODEPLUG_SYSTEM_NONE;
+	channel_set_aes_ref(c, 0);
 	c->mode = s == CED_DMR ? RADIO_MODE_DMR : RADIO_MODE_FM;
 #if CONFIG_P25
 	if (s == CED_P25) {
@@ -2773,13 +2780,45 @@ static void ced_step_set(channel_t *c, uint8_t s)
 	}
 #endif
 #if CONFIG_NXDN
-	if (s == CED_NXDN) {
+	if (s == CED_NXDN || s == CED_NXDN_AES) {
 		c->kind = CODEPLUG_KIND_NXDN;
 		c->mode = RADIO_MODE_NXDN;
-		ced_air_default(RADIO_MODE_NXDN);
+		// NXDN and NXDN AES in turn keep the RAN and the rate; the cipher is the step's
+		if (!was_nxdn)
+			ced_air_default(RADIO_MODE_NXDN);
+		ced_air.nxdn.tx_cipher = NXDN_CIPHER_NONE;
+#if CONFIG_NXDN_AES
+		if (s == CED_NXDN_AES) {
+			// The lowest key (ced_step_ok: there is one); the AES key row picks another
+			uint8_t system = CODEPLUG_SYSTEM_NONE, id = 0;
+			if (ui_svc_nxdn_aes_key_next(&system, &id)) {
+				c->system = system;
+				c->aes_ref = (uint16_t)(id + 1u);
+			}
+			ced_air.nxdn.tx_cipher = NXDN_CIPHER_AES;
+			ced_air.nxdn.tx_key_ref = (uint8_t)c->aes_ref;
+		}
+#endif
 	}
 #endif
+	(void)was_nxdn;
 }
+
+#if CONFIG_NXDN_AES
+// The AES key row on an NXDN AES channel: the next NXDN AES key, round to the first
+static void ced_nxdn_key_next(channel_t *c)
+{
+	uint8_t system = c->system, id = (uint8_t)(c->aes_ref - 1u);
+	if (c->aes_ref == 0 || c->aes_ref > NXDN_KEY_IDS || !ui_svc_nxdn_aes_key_next(&system, &id)) {
+		system = CODEPLUG_SYSTEM_NONE;
+		if (!ui_svc_nxdn_aes_key_next(&system, &id))
+			return;
+	}
+	c->system = system;
+	c->aes_ref = (uint16_t)(id + 1u);
+	ced_air.nxdn.tx_key_ref = (uint8_t)c->aes_ref;
+}
+#endif
 
 #if CONFIG_P25 || CONFIG_NXDN
 // The NAC or RAN row (CE_CODE) and the rate's: what the block holds for them; all of it in a mode the channel wasn't
@@ -2796,7 +2835,8 @@ static bool ced_air_changed(uint8_t r)
 #if CONFIG_NXDN
 	if (ced_is_nxdn(&ced_ch))
 		return r == CE_CODE ? a->nxdn.rx_ran != b->nxdn.rx_ran || a->nxdn.tx_ran != b->nxdn.tx_ran :
-		       a->nxdn.rate9600 != b->nxdn.rate9600;
+		       r == CE_RATE ? a->nxdn.rate9600 != b->nxdn.rate9600 :
+		       r == CE_AES && (a->nxdn.tx_cipher != b->nxdn.tx_cipher || a->nxdn.tx_key_ref != b->nxdn.tx_key_ref);
 #endif
 	(void)a;
 	(void)b;
@@ -2818,7 +2858,7 @@ static bool ced_changed(uint8_t r)
 	}
 	if (r >= CE_ZONES)
 		return false;
-#if CONFIG_DMR_AES
+#if CONFIG_DMR_AES || CONFIG_NXDN_AES
 	if (r == CE_AES)
 		return ced_ch.kind != ced_orig.kind || ced_ch.system != ced_orig.system || ced_ch.aes_ref != ced_orig.aes_ref;
 #endif
@@ -2916,6 +2956,17 @@ static void ced_air_read(uint16_t number, const channel_t *ch)
 		} else {
 			ced_air_default(RADIO_MODE_NXDN);
 		}
+#if CONFIG_NXDN_AES
+		// The Mode row's NXDN AES (ced_step_of): a stored channel's cipher and key, or the VFO's or a plain
+		// channel's mode, which sends with the lowest key (radio_nxdn.c)
+		if (ch->kind == CODEPLUG_KIND_NONE && ch->aes_ref != 0) {
+			uint8_t system = CODEPLUG_SYSTEM_NONE, id = 0;
+			c->tx_cipher = NXDN_CIPHER_AES;
+			c->tx_key_ref = ui_svc_nxdn_aes_key_next(&system, &id) ? (uint8_t)(id + 1u) : 0u;
+		}
+		ced_ch.aes_ref = c->tx_cipher != NXDN_CIPHER_AES ? 0u : c->tx_key_ref != 0 ? c->tx_key_ref :
+				 (uint16_t)(NXDN_KEY_IDS + 1u);	// none stored: shown as "?", PTT refused
+#endif
 	}
 #endif
 #if CONFIG_CHANNEL_EDIT
@@ -2925,6 +2976,20 @@ static void ced_air_read(uint16_t number, const channel_t *ch)
 	(void)number;
 	(void)ch;
 #endif
+}
+
+// The AES key row: a DMR channel's DMR AES key where one is loaded, or an NXDN AES channel's key (not for Copy here:
+// it takes the source's tag)
+static bool ced_aes_row(bool dmr, bool into)
+{
+	if (into)
+		return false;
+#if CONFIG_NXDN_AES
+	if (ced_is_nxdn(&ced_ch))
+		return ced_ch.aes_ref != 0;
+#endif
+	return CONFIG_DMR_AES && dmr && (ced_keys_available || ced_ch.kind == CODEPLUG_KIND_DMR_AES) &&
+	       (ced_ch.kind == CODEPLUG_KIND_NONE || ced_ch.kind == CODEPLUG_KIND_DMR_AES);
 }
 
 static void ced_build(void)
@@ -2943,7 +3008,7 @@ static void ced_build(void)
 #endif
 	ced_n = 0;
 	for (uint8_t r = 0; r < CE_COUNT; r++) {
-		if (r == CE_AES && (!CONFIG_DMR_AES || (!ced_keys_available && ced_ch.kind != CODEPLUG_KIND_DMR_AES) || !dmr || into || (ced_ch.kind && ced_ch.kind != CODEPLUG_KIND_DMR_AES)))
+		if (r == CE_AES && !ced_aes_row(dmr, into))
 			continue;
 		bool fm_only = r == CE_BW || r == CE_RX_TONE || r == CE_TX_TONE || r == CE_VOX || r == CE_BURST;
 		bool dmr_only = r >= CE_CC && r <= CE_ALIAS2;
@@ -3199,7 +3264,7 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 		if (ced_is_p25(ch))
 			sb_str(&b, "P25");
 		else if (ced_is_nxdn(ch))
-			sb_str(&b, "NXDN");
+			sb_str(&b, ui_mode_name_aes(RADIO_MODE_NXDN, ced_step_of(ch) == CED_NXDN_AES));
 		else if (ch->kind != CODEPLUG_KIND_NONE)
 			sb_str(&b, codeplug_kind_name(ch->kind));
 		else if (radio_am_tx_refused(ch->rx_hz))
@@ -3302,15 +3367,24 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 		else
 			sb_str(&b, TR(CHAN_VALUE_RADIO_DEFAULT, "Radio's"));
 		break;
-#if CONFIG_DMR_AES
-	case CE_AES:
-		if (ch->kind == CODEPLUG_KIND_DMR_AES) {
+#if CONFIG_DMR_AES || CONFIG_NXDN_AES
+	case CE_AES: {
+		// The system's number and the key ID
+		bool shown = ch->kind == CODEPLUG_KIND_DMR_AES, known = ch->aes_ref != 0;
+#if CONFIG_NXDN_AES
+		if (ced_is_nxdn(ch) && ch->aes_ref != 0) {
+			shown = true;
+			known = ch->aes_ref <= NXDN_KEY_IDS;	// NXDN AES's key IDs run 0 to 63
+		}
+#endif
+		if (shown) {
 			sb_u32(&b, ch->system + 1u, 1);
 			sb_chr(&b, '/');
-			if (ch->aes_ref) sb_u32(&b, ch->aes_ref - 1u, 1);
+			if (known) sb_u32(&b, ch->aes_ref - 1u, 1);
 			else sb_chr(&b, '?');
 		} else sb_str(&b, TR(VALUE_NONE, "None"));
 		break;
+	}
 #endif
 	case CE_DMO:
 		// P25 talkaround: on, or automatic (on where RX = TX; p25-codeplug.md 2.2)
@@ -3395,7 +3469,8 @@ static bool ced_write(uint16_t num, bool as_new)
 	// A changed NAC, RAN or rate goes with the channel, as does the whole block of one the Mode row made P25 or
 	// NXDN; unchanged, the tag is written as without the editor (a plain channel in P25 or NXDN takes the radio's
 	// settings, a copy its source's tag)
-	if ((ced_is_p25(&ced_ch) || ced_is_nxdn(&ced_ch)) && (ced_air_changed(CE_CODE) || ced_air_changed(CE_RATE)))
+	if ((ced_is_p25(&ced_ch) || ced_is_nxdn(&ced_ch)) &&
+	    (ced_air_changed(CE_CODE) || ced_air_changed(CE_RATE) || ced_air_changed(CE_AES)))
 		return ui_svc_write_channel_air(num, &ced_ch, ced_src, &ced_air);
 #endif
 	return ui_svc_write_channel(num, &ced_ch, ced_src);
@@ -3808,9 +3883,17 @@ static void chinfo_select(uint16_t i, bool hold)
 	case CE_CONTACT: ui_push(SCR_CHPICK, 0); break;
 	case CE_LIST: ui_push(SCR_CHPICK, 1); break;
 #endif
-#if CONFIG_DMR_AES
+#if CONFIG_DMR_AES || CONFIG_NXDN_AES
 	case CE_AES: {
+#if CONFIG_NXDN_AES
+		if (ced_is_nxdn(c)) {
+			ced_nxdn_key_next(c);
+			break;
+		}
+#endif
+#if CONFIG_DMR_AES
 		ui_svc_next_aes_key(c);
+#endif
 		break;
 	}
 #endif

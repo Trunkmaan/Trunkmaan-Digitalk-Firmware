@@ -293,6 +293,26 @@ static const flow_t flows[] = {
 	// A stored P25 channel made NXDN loses its P25 tag: asked first
 	{ "stored P25 channel as NXDN: Save asks", "p25 nxdn chkind:3,p25 ok 5 ok down down ok", "long:ok",
 	  "screen=discard shows=Unsaved_Changes shows=P25_settings_will_be writes=0", 1, false },
+#if CONFIG_NXDN_AES
+	// NXDN AES after NXDN where the radio holds an NXDN AES key (nxdn.md 6.5): the lowest key, which the AES key row
+	// steps on from; the channel saved with it opens as NXDN AES
+	{ "E Mode: NXDN to NXDN AES", "p25 nxdn nxdnaes ok 5 ok down down", "ok ok ok",
+	  "focus=Mode shows=NXDN_AES shows=RAN", 3, false },
+	{ "E Mode: NXDN AES key row", "p25 nxdn nxdnaes ok 5 ok down down ok ok ok", "down down down down down down down",
+	  "focus=AES_key shows=5/4", 7, false },
+	{ "E Mode: NXDN AES key row steps to the next key", "p25 nxdn nxdnaes ok 5 ok down down ok ok ok",
+	  "down down down down down down down ok", "focus=AES_key shows=5/12", 8, false },
+	{ "E Mode: NXDN AES key row round to the first", "p25 nxdn nxdnaes ok 5 ok down down ok ok ok",
+	  "down down down down down down down ok ok", "focus=AES_key shows=5/4", 9, false },
+	{ "E Mode: NXDN AES to FM", "p25 nxdn nxdnaes ok 5 ok down down", "ok ok ok ok",
+	  "focus=Mode shows=FM hides=AES_key hides=RAN", 4, false },
+	{ "E Mode: NXDN AES saved with its key", "p25 nxdn nxdnaes ok 5 ok down down ok ok ok", "long:ok",
+	  "screen=channel writes=1 toast=Saved_channel_3 shows=NXDN_AES", 1, true },
+	{ "E Mode: the saved NXDN AES channel opens as NXDN AES",
+	  "p25 nxdn nxdnaes ok 5 ok down down ok ok ok down down down down down down down ok long:ok back back back",
+	  "ok 5 ok down down down down down down down down down", "screen=channel focus=AES_key shows=5/12", 12,
+	  false },
+#endif
 #endif
 #endif
 #endif
@@ -1027,6 +1047,15 @@ static const flow_t flows[] = {
 	  2, false },
 	{ "S VFO mode: NXDN back to FM", "nxdn ok 4 up ok quick 4 back quick 4 back", "quick 4", "toast=VFO:_FM mode=fm", 2,
 	  false },
+#if CONFIG_NXDN_AES
+	// NXDN AES after NXDN where the radio holds an NXDN AES key; then FM
+	{ "S VFO mode: NXDN to NXDN AES", "nxdn nxdnaes ok 4 up ok quick 4 back quick 4 back", "quick 4",
+	  "toast=VFO:_NXDN_AES mode=nxdn", 2, false },
+	{ "S VFO mode: NXDN AES shows on the strip", "nxdn nxdnaes ok 4 up ok quick 4 back quick 4 back quick 4 back", "",
+	  "mode=nxdn screen=home shows=NXDN_AES", 0, false },
+	{ "S VFO mode: NXDN AES back to FM", "nxdn nxdnaes ok 4 up ok quick 4 back quick 4 back quick 4 back", "quick 4",
+	  "toast=VFO:_FM mode=fm", 2, false },
+#endif
 	{ "S VFO mode: P25 shows on the strip", "p25 ok 4 up ok quick 4 back quick 4 back", "", "mode=p25 screen=home shows=P25",
 	  0, false },
 	{ "S VFO DMR: color code 7", "ok 4 up ok quick 4 back", "quick 3 7 ok", "cc=7 temporary=0", 4, false },

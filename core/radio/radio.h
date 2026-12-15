@@ -717,7 +717,9 @@ void radio_req_tone(uint8_t which, subtone_t tone);	// which: RADIO_TONE_TX, RAD
 // The current channel's or the VFO's mode (radio_mode_t): FM, DMR, P25 (CONFIG_P25) or NXDN (CONFIG_NXDN). On a
 // channel a temporary change; in the VFO its own, kept with it (a saved P25 or NXDN VFO comes back in its default
 // mode where the build or the board doesn't run that mode). Refused while transmitting, in hotspot mode, in a listen
-// band, and for a mode the build, the board or the VFO doesn't have
+// band, and for a mode the build, the board or the VFO doesn't have. RADIO_MODE_NXDN | RADIO_MODE_AES is NXDN AES
+// (CONFIG_NXDN_AES, nxdn.md 6.5): the channel's aes_ref is then nonzero, and the lowest NXDN AES key encrypts
+#define RADIO_MODE_AES		0x40u
 void radio_req_mode(uint8_t mode);
 #endif
 #if CONFIG_P25

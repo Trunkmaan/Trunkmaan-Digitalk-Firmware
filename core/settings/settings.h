@@ -258,7 +258,8 @@ typedef struct {
 	uint8_t sig_fm[3];
 	uint8_t bt_off;			// Settings > Connections > Bluetooth off (board_bt_enable; was reserved11[0]: an
 					// older record reads 0, on, as before)
-	uint8_t reserved11;		// 0
+	uint8_t vfo_nxdn_aes;		// an NXDN VFO is NXDN AES: SETTINGS_VFO_NXDN_AES the first, _VFO2_ the second
+					// (was reserved11: an older record reads plain NXDN)
 	// DMR AES: the end of the MI positions reserved for our overs (dmrAesSeq_t, dmr-voice.md 5.1; appended: an older
 	// record reads 0, no position yet). A restart starts here, past every position sent
 	uint32_t aes_mi_res;
@@ -281,6 +282,8 @@ typedef struct {
 #define SETTINGS_T3_STUN		0x80u	// t3_stun: a stun is kept (bits 0-6 say on which system)
 #define SETTINGS_T3_KILLED		0x01u	// t3_kill: killed
 
+#define SETTINGS_VFO_NXDN_AES		0x01u	// vfo_nxdn_aes
+#define SETTINGS_VFO2_NXDN_AES		0x02u
 #define SETTINGS_ZONE_JRN_NONE		0u	// zone_jrn_kind
 #define SETTINGS_ZONE_JRN_ADD		1u
 #define SETTINGS_ZONE_JRN_DELETE	2u

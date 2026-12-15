@@ -299,6 +299,14 @@ static uint8_t rssi_bars(int16_t dbm)
 // (docs/spec/channel-modes.md) its kind's short name
 static const char *mode_word(const radio_view_t *v)
 {
+	bool aes = false;
+#if CONFIG_NXDN_AES
+	// NXDN AES: the VFO's or a plain channel's mode, or what a stored channel's engine sends
+	aes = v->ch.mode == RADIO_MODE_NXDN && (v->ch.aes_ref != 0 || v->nxdn.tx_cipher == RADIO_NXDN_CIPHER_AES);
+#endif
+	if (aes) {
+		return ui_mode_name_aes(RADIO_MODE_NXDN, true);
+	}
 	if (v->ch.kind != CODEPLUG_KIND_NONE) {
 		return codeplug_kind_name(v->ch.kind);
 	}

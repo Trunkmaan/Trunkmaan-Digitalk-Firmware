@@ -40,6 +40,10 @@ clear, receive only. Both rates use 12.5 kHz channel settings ([nxdn.md](nxdn.md
 The three-byte form selects clear transmission. A channel with a selected transmit key uses the five-byte form.
 An absent or zero transmit cipher selects clear transmission. A nonzero cipher blocks transmission if the key ID
 byte is missing, the cipher is unsupported, or the channel's NXDN Conventional system has no valid matching key.
+The radio writes the five-byte form for a channel with a cipher or a key ID, and over a stored tag that had a cipher,
+so a clear channel saved over an encrypted one reads clear (cipher 0); it keeps any bytes after these five. The
+channel editor's NXDN AES mode writes cipher 3 and its key ID, with the key's system in the tag ([nxdn.md](nxdn.md)
+6.5).
 
 The base record carries:
 
@@ -98,6 +102,10 @@ The Codeplug Editor has no AES key entry and keeps the records as they are, so A
 and replaces a key of the same ID. The debug link lists keys by system, cipher and ID and never reads a key back. On receive the radio looks up the key in the assigned
 system using the cipher and key ID from the VCALL. Transmit uses the channel's
 configured key and puts its cipher and ID in the VCALL. A listen-only system still supplies receive keys.
+
+The Codeplug Editor shows an NXDN AES channel's transmit key as clear, because it has no AES cipher. Picking a scrambler
+key there writes cipher 1 over cipher 3, so the channel transmits scrambled, not AES. Saving the channel in the editor
+without touching the key keeps bytes 3 and 4 as stored.
 
 ## 4. Sharing
 

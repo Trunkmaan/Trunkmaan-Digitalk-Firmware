@@ -24,6 +24,7 @@
 // The 72-bit voice frame NXDN carries is the one the DMR side's voice path takes and gives (nxdn.md 5): the
 // standard's second FEC test frame (7.2.1) is the DMR side's AMBE+2 silence frame
 _Static_assert(NXDN_EHR_BYTES == DMR_AMBE_FRAME_BYTES, "one voice frame size");
+_Static_assert(RADIO_NXDN_CIPHER_AES == NXDN_CIPHER_AES, "the view's cipher numbers are the VCALL's");
 
 #if CONFIG_P25 && !defined(HAL_VOCODER_LEND_BYTES)
 // P25's memory is idle while NXDN runs (one air mode at a time): no copy of our own
@@ -117,8 +118,8 @@ static void params(const channel_t *ch, uint16_t number, nxdn_engine_cfg_t *c)
 		c->unit_id = cc.unit_id;
 		c->tx_call_type = cc.target_unit ? NXDN_CALL_INDIVIDUAL : NXDN_CALL_GROUP;
 		c->tx_dst = cc.target;
-		c->tx_cipher = cc.tx_cipher;
-		c->tx_key_id = cc.tx_key_id;
+		c->tx_cipher = cc.conv.tx_cipher;
+		c->tx_key_id = cc.conv.tx_key_ref != 0 ? (uint8_t)(cc.conv.tx_key_ref - 1u) : NXDN_KEY_IDS;
 		if (ch->system != CODEPLUG_SYSTEM_NONE || c->tx_cipher != NXDN_CIPHER_NONE) {
 			uint16_t own_id;
 #if CONFIG_NXDN_SCRAMBLER || CONFIG_NXDN_AES
@@ -130,6 +131,19 @@ static void params(const channel_t *ch, uint16_t number, nxdn_engine_cfg_t *c)
 		}
 		return;
 	}
+#if CONFIG_NXDN_AES
+	// NXDN AES on the VFO or a plain channel: the lowest NXDN AES key. None: PTT is refused, never sent clear
+	if (ch->aes_ref != 0) {
+		uint8_t system = CODEPLUG_SYSTEM_NONE, id = 0;
+
+		c->tx_cipher = NXDN_CIPHER_AES;
+		c->tx_key_id = NXDN_KEY_IDS;
+		if (nxdn_aes_key_next(&system, &id)) {
+			c->system = system;
+			c->tx_key_id = id;
+		}
+	}
+#endif
 	c->rate9600 = set.rate9600;
 	c->rx_ran = set.rx_ran;
 	c->tx_ran = set.tx_ran;
@@ -465,8 +479,11 @@ static void settings_view(radio_nxdn_view_t *n)
 {
 	radio_nxdn_settings_t s = set;
 
-	if (eng != NULL)
+	if (eng != NULL) {
 		cfg_settings(&eng->cfg, &s);
+		n->tx_cipher = eng->cfg.tx_cipher;
+		n->tx_key_id = eng->cfg.tx_cipher != NXDN_CIPHER_NONE ? eng->cfg.tx_key_id : 0;
+	}
 	n->rx_ran = s.rx_ran;
 	n->tx_ran = s.tx_ran;
 	n->talk = s.tx_dst;

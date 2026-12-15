@@ -246,7 +246,7 @@ Settings sent while transmitting take effect when the transmission ends; a rate 
 
 | Where | How |
 |---|---|
-| VFO | the mode tile: FM, DMR, P25, NXDN in turn, each where the board runs it (`radio_nxdn_fits`); saved with the VFO |
+| VFO | the mode tile: FM, DMR, P25, NXDN, NXDN AES in turn, each where the board runs it (`radio_nxdn_fits`), NXDN AES where the radio holds an NXDN AES key (6.5); saved with the VFO |
 | A channel | a channel of kind 4 ([nxdn-codeplug.md](nxdn-codeplug.md)), or a temporary mode change (debug link op 31, mode 3), which Save to channel stores as one |
 | Debug link | `rfoundry_debug.py radio mode nxdn` ([debuglink.md](debuglink.md) 3.8) |
 
@@ -287,6 +287,24 @@ squelch waits for the VCALL (late entry: from the SACCH superframe); a call that
 group, encrypted) moves on. A channel at a rate the board's provider can't receive (`radio_nxdn_receives`: a transmit
 only fit) is never a stop.
 
+### 6.5 NXDN AES
+
+With `CONFIG_NXDN_AES`, NXDN AES is a mode of its own: NXDN whose every over is encrypted with AES-256 (5.1). It is
+chosen where the mode is, the same way for a channel and the VFO; there is no separate encryption switch. The keys are
+loaded over USB ([nxdn-codeplug.md](nxdn-codeplug.md) 3), and the mode is offered only where the radio holds one.
+
+| Where | How |
+|---|---|
+| A stored channel | the channel editor's Mode row: FM, DMR, P25, NXDN, NXDN AES in turn. The block's cipher 3 and key ID, the key's system in the tag ([nxdn-codeplug.md](nxdn-codeplug.md) 2). The AES key row shows the system's number and the key ID, and OK steps to the next key in order of system, then key ID; NXDN AES starts at the lowest. NXDN and NXDN AES in turn keep the RAN and the rate |
+| VFO, a plain channel | the mode tile after NXDN, `radio_req_mode(RADIO_MODE_NXDN \| RADIO_MODE_AES)` (on a plain channel a temporary change). `channel_t.aes_ref` nonzero, in RAM; the VFO's is saved in `vfo_nxdn_aes` ([settings-store.md](settings-store.md)). It transmits with the lowest NXDN AES key and that key's system (its unit ID, its receive keys) |
+| Save to channel | an NXDN AES VFO or plain channel becomes a stored NXDN AES channel with the lowest key |
+| Shown | "NXDN AES" as the mode name: the home screen, the Mode row, the tile's message. A stored channel shows it from the engine's cipher (`radio_nxdn_view_t.tx_cipher`) |
+
+The mode never sends in the clear. A channel or VFO in NXDN AES whose key is gone keeps the cipher, and the engine
+refuses PTT (5.1). Receive is as in NXDN: clear calls play, and AES calls play with the key of the VCALL's key ID in
+the channel's system. Copy to VFO keeps a plain channel's NXDN AES. A build without `CONFIG_NXDN_AES` brings a saved
+NXDN AES VFO back in NXDN, which it can't encrypt.
+
 ## 7. The engine (`core/nxdn/nxdn_engine.c`)
 
 `nxdn_engine` is NXDN on a channel: the call layer on an air interface session, as `p25_engine` is P25's
@@ -321,8 +339,8 @@ The radio core needs from a board: a provider (`board_t.air`) whose fit takes 24
 | `tests/host/nxdnAesTest.c` | AES-256 (5.1) against TS 1-D v1.3: the IV generator (7.2.3), the EHR voice vector over two superframes (7.2.1.3), the data vector's keystream (7.2.2.3), FEC correction, invalid positions |
 | `tests/host/nxdnScrambleTest.c` | the complete TS 1-D v1.3 scramble vectors for EHR voice (7.2.1.1) and UDCH user data (7.2.2.1), plus FEC correction and invalid inputs |
 | `tests/host/nxdnEngineTest.c` | two engines on made-up providers at both rates: a call heard with its fields and voice in order, an encoder stall covered by silence, no underruns, late entry, group and individual squelch, a squelch change mid-call, an abort, another RAN, RAN 0, an encrypted call; AES calls (5.1): decrypted across eight sessions, another key gives other frames, no key holds the call, late entry from the next session, PTT refused without a key or seed; a call through a modeled discriminator tap and the soft modem at 2400 symbols/s, eight calls per noise level |
-| `tests/host/radioCoreTest.c` (`radioCoreTestNxdn`, `radioCoreTestP25Nxdn`) | the radio core against an NXDN engine on a fake provider: a call heard, its voice in order to the vocoder, another RAN, group squelch; PTT heard by the far engine with the settings, settings sent mid-transmission, 4800 bit/s, a TX-only and an RX-only fit, no fit, the time-out; the mode by request, the debug link and the VFO saved; P25 and NXDN in turn in the same memory; a zone scan over a stored NXDN channel: a stop with nothing on air, held on a late entry to its group, not on another group or RAN, never a stop at a rate the provider can't receive (`test_nxdn_scan`); dual watch with it as B: a hold on its group's call, not on another group, refused at such a rate, and with P25 on A one engine at a time (`test_nxdn_dual`) |
-| `tests/host/uiFlowTest.c` | the mode tile's order, the home screen in NXDN, the FM-only tiles |
+| `tests/host/radioCoreTest.c` (`radioCoreTestNxdn`, `radioCoreTestP25Nxdn`) | the radio core against an NXDN engine on a fake provider: a call heard, its voice in order to the vocoder, another RAN, group squelch; PTT heard by the far engine with the settings, settings sent mid-transmission, 4800 bit/s, a TX-only and an RX-only fit, no fit, the time-out; the mode by request, the debug link and the VFO saved; P25 and NXDN in turn in the same memory; a zone scan over a stored NXDN channel: a stop with nothing on air, held on a late entry to its group, not on another group or RAN, never a stop at a rate the provider can't receive (`test_nxdn_scan`); dual watch with it as B: a hold on its group's call, not on another group, refused at such a rate, and with P25 on A one engine at a time (`test_nxdn_dual`); the VFO in NXDN AES (the lowest key, the cipher at once in the running engine, saved and restored, PTT refused without a key) |
+| `tests/host/uiFlowTest.c` | the mode tile's order, the home screen in NXDN, the FM-only tiles; NXDN AES in the tile and the Mode row, the AES key row, a saved NXDN AES channel (`nxdnaes` in the simulator) |
 | `tests/hil/test_nxdn.py` | on the radio: the mode switch, the settings, a stored channel written over CPS; opt-in, an over decoded off air by the SDR bench's 4FSK receiver and `nxdntool` (one HR_C6000 radio: 9600 bit/s 78 frames, outer deviation 2399 Hz; 4800 bit/s 40 frames, 1012 Hz; no CRC failure), a stored channel that transmits keyed and decoded the same way with the channel's RAN, unit and group (`test_nxdn_stored_channel_tx`), a call the bench plays received (`test_nxdn_rx_from_bench`), and one whose voice frames are a speech recording's, decoded by the vocoder: every frame into the voice path, none silent, bad or lost, the decoded PCM peaking as speech does (`test_nxdn_rx_speech`, the speech of `tests/data/voice`; on a board with a speaker FIFO also its chunks, gaps and refused blocks), and a zone scan or dual watch that holds on a stored NXDN channel when the bench calls there (`test_nxdn_scan_from_bench`, with `--allow-codeplug-write`; not yet run on a radio). They skip where the fit has no RX. Nothing measures the sound at the speaker itself |
 | `tools/bench/nxdntool.py selftest` | the bench tool (below) both ways at both rates, with bit errors and through the soft modem, from bench receiver records, the summary line |
 
@@ -364,4 +382,4 @@ its CRC and frame whitening against the clauses. The NXDN Scrambler uses the pub
 ## 10. Not written
 
 Changing an NXDN channel's squelch on the radio, 9600 bit/s full rate, data (UDCH, short data), trunking (RCCH), status and other supplementary messages,
-DES encryption, AES on the air (5.1: calls, keys, the radio's mode), a transmit filter in a provider.
+DES encryption, a transmit filter in a provider.

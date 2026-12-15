@@ -960,7 +960,7 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, sig_dmr), 400 },
 		{ offsetof(settings_t, sig_fm), 403 },
 		{ offsetof(settings_t, bt_off), 406 },
-		{ offsetof(settings_t, reserved11), 407 },
+		{ offsetof(settings_t, vfo_nxdn_aes), 407 },
 		{ offsetof(settings_t, aes_mi_res), 408 },
 		{ offsetof(settings_t, nxdn_aes_epoch), 412 },
 	};

@@ -23,6 +23,7 @@
 #endif
 #if CONFIG_NXDN
 #include "nxdn/nxdn_codeplug.h"
+#include "nxdn/nxdn.h"		// the ciphers and key IDs (NXDN AES)
 #endif
 
 // The UI services' one radio view copy (the UI task's only; too big for its stack). A service fetches it with
@@ -81,12 +82,22 @@ bool ui_svc_dmr_timeslot(uint8_t ts);
 bool ui_svc_dmr_color_code(uint8_t cc);
 // The VFO's SFR role (CONFIG_SFR, sfr.md 4): a as a channel's SFR byte A; false: not in this build
 bool ui_svc_vfo_sfr(uint8_t a);
-bool ui_svc_mode(uint8_t mode);			// radio_mode_t: the VFO's mode (a channel's goes through Copy to VFO)
+// radio_mode_t: the VFO's mode (a channel's goes through Copy to VFO); RADIO_MODE_NXDN | RADIO_MODE_AES: NXDN AES
+bool ui_svc_mode(uint8_t mode);
 // A channel mode's name as the screens show it (radio_mode_t). A name, never translated
 static inline const char *ui_mode_name(uint8_t mode)
 {
 	return mode == RADIO_MODE_DMR ? "DMR" : mode == RADIO_MODE_P25 ? "P25" : mode == RADIO_MODE_NXDN ? "NXDN" : "FM";
 }
+// The same with NXDN AES (aes: the channel sends AES, nxdn.md 6.5)
+static inline const char *ui_mode_name_aes(uint8_t mode, bool aes)
+{
+	return aes && mode == RADIO_MODE_NXDN ? "NXDN AES" : ui_mode_name(mode);
+}
+// NXDN AES keys (CONFIG_NXDN_AES, nxdn-codeplug.md 3), from the record headers: how many (0: none, the mode isn't
+// offered), and the one after *system / *id in order (*system CODEPLUG_SYSTEM_NONE: the first); false: none after
+uint8_t ui_svc_nxdn_aes_keys(void);
+bool ui_svc_nxdn_aes_key_next(uint8_t *system, uint8_t *id);
 // Copy to VFO: the channel on view into the VFO, which opens (CONFIG_VFO). Returns a radio_vfo_copy_t: VFO_COPY_OK
 // when the request went to the radio core, else why nothing changed
 uint8_t ui_svc_vfo_copy(const radio_view_t *v);

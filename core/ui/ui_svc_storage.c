@@ -840,6 +840,18 @@ void ui_svc_next_aes_key(channel_t *c)
 }
 #endif
 
+#if CONFIG_NXDN_AES
+uint8_t ui_svc_nxdn_aes_keys(void)
+{
+	return nxdn_aes_key_count();
+}
+
+bool ui_svc_nxdn_aes_key_next(uint8_t *system, uint8_t *id)
+{
+	return nxdn_aes_key_next(system, id);
+}
+#endif
+
 static void write_channel_job(void *ctx);
 static void name_job(void *ctx);
 #if CONFIG_DMR
@@ -1163,6 +1175,17 @@ static bool nxdn_save_now(uint16_t number, const channel_t *ch, const nxdn_conv_
 		conv = *given;
 	if (ch != &job_ch)
 		job_ch = *ch;
+#if CONFIG_NXDN_AES
+	// The VFO or a plain channel in NXDN AES: a stored NXDN AES channel with the key it sends with, the lowest
+	if (given == NULL && job_ch.kind == CODEPLUG_KIND_NONE && job_ch.aes_ref != 0) {
+		uint8_t system = CODEPLUG_SYSTEM_NONE, id = 0;
+		bool key = nxdn_aes_key_next(&system, &id);
+		job_ch.kind = CODEPLUG_KIND_NXDN;
+		job_ch.system = system;
+		conv.tx_cipher = NXDN_CIPHER_AES;
+		conv.tx_key_ref = key ? (uint8_t)(id + 1u) : 0u;
+	}
+#endif
 	job_ch.contact = codeplug_contact_find_index(s.tx_dst, !s.unit_call, NULL);	// CONFIG_NXDN needs CONFIG_DMR
 	return nxdn_conv_save(number, &job_ch, &conv);
 }

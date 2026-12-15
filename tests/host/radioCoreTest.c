@@ -9974,6 +9974,20 @@ bool nxdn_system_aes_key(uint8_t system, uint8_t id, uint8_t key[NXDN_CP_AES_KEY
 		key[i] = (uint8_t)(0x11 * i + 3);
 	return true;
 }
+// The radio's NXDN AES keys: system 2's key 9, while nxdn_aes_keys says so
+static bool nxdn_aes_keys = true;
+bool nxdn_aes_key_next(uint8_t *system, uint8_t *id)
+{
+	if (!nxdn_aes_keys || (*system != CODEPLUG_SYSTEM_NONE && (uint32_t)*system * 64u + *id >= 2u * 64u + 9u))
+		return false;
+	*system = 2;
+	*id = 9;
+	return true;
+}
+uint8_t nxdn_aes_key_count(void)
+{
+	return nxdn_aes_keys ? 1u : 0u;
+}
 #endif
 // A plain channel in NXDN saved as a stored one: the record and block it was given
 static struct { uint16_t number; channel_t ch; nxdn_conv_t conv; } nxdn_saved;
@@ -10434,9 +10448,9 @@ static void test_nxdn_system(void)
 	add(3, "NXDN system", 446100000, RADIO_MODE_DMR, false, 2);
 	chans[3].kind = CODEPLUG_KIND_NXDN;
 	chans[3].system = 2;
-	stored_nxdn[3] = (nxdn_conv_cfg_t){ .conv = { .rate9600 = true, .rx_ran = 7, .tx_ran = 7 },
-					    .unit_id = 4321, .target = 20,
-					    .tx_cipher = NXDN_CIPHER_SCRAMBLE, .tx_key_id = 12 };
+	stored_nxdn[3] = (nxdn_conv_cfg_t){ .conv = { .rate9600 = true, .rx_ran = 7, .tx_ran = 7,
+						      .tx_cipher = NXDN_CIPHER_SCRAMBLE, .tx_key_ref = 13 },
+					    .unit_id = 4321, .target = 20 };
 	start();
 	nxdn_defaults();
 	aud.feed = true;
@@ -10467,7 +10481,7 @@ static void test_nxdn_system(void)
 	radio_nxdn_apply(&override, 3);
 	CHECK(radio_nxdn_in_force(&active) && active.unit_id == 4321);
 
-	stored_nxdn[3].tx_key_id = 13;
+	stored_nxdn[3].conv.tx_key_ref = 14;
 	radio_nxdn_apply(&sm.view.ch, 3);
 	req(RREQ_PTT, 1);
 	CHECK(sm.view.state != RS_TX && !hw.keyed);
@@ -10486,9 +10500,9 @@ static void test_nxdn_aes(void)
 	add(3, "NXDN AES", 446100000, RADIO_MODE_DMR, false, 2);
 	chans[3].kind = CODEPLUG_KIND_NXDN;
 	chans[3].system = 2;
-	stored_nxdn[3] = (nxdn_conv_cfg_t){ .conv = { .rate9600 = true, .rx_ran = 7, .tx_ran = 7 },
-					    .unit_id = 4321, .target = 20,
-					    .tx_cipher = NXDN_CIPHER_AES, .tx_key_id = 9 };
+	stored_nxdn[3] = (nxdn_conv_cfg_t){ .conv = { .rate9600 = true, .rx_ran = 7, .tx_ran = 7,
+						      .tx_cipher = NXDN_CIPHER_AES, .tx_key_ref = 10 },
+					    .unit_id = 4321, .target = 20 };
 	static const hal_flash_map_t map = {
 		.settings_addr = 0x11000u, .settings_size = 0x8000u, .journal_addr = 0x19000u,
 		.openfw_eeprom = 0, .openfw_flash = 0x20000u, .openfw_end = 0x30000u,
@@ -10546,7 +10560,52 @@ static void test_nxdn_aes(void)
 	run(RADIO_POLL_MS + 5);
 	CHECK(SETTINGS_FIELD(nxdn_aes_epoch) == before + 1u);
 
-	stored_nxdn[3].tx_key_id = 10;
+	// The VFO's NXDN and NXDN AES (nxdn.md 6.5): the mode request's flag, the lowest key, at once in the running
+	// engine; saved with the VFO and back after a restart
+	req(RREQ_VFO, 1);
+	req(RREQ_VFO_SET, 446100000);
+	req(RREQ_MODE, RADIO_MODE_NXDN);
+	CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_NXDN && sm.view.ch.aes_ref == 0 && radio_nxdn_running());
+	run(50);
+	CHECK(sm.view.nxdn.tx_cipher == 0);
+	req(RREQ_MODE, RADIO_MODE_NXDN | RADIO_MODE_AES);
+	run(50);
+	CHECK(sm.view.ch.aes_ref != 0 && sm.view.nxdn.tx_cipher == RADIO_NXDN_CIPHER_AES && sm.view.nxdn.tx_key_id == 9);
+	req(RREQ_PTT, 1);
+	run(200);
+	CHECK(sm.view.state == RS_TX);
+	req(RREQ_PTT, 0);
+	run(600);
+	req(RREQ_MODE, RADIO_MODE_DMR | RADIO_MODE_AES);	// no DMR AES this way
+	CHECK(sm.view.ch.mode == RADIO_MODE_NXDN);
+	run(5000);
+	settings_read(&sv);
+	CHECK((sv.vfo_nxdn_aes & SETTINGS_VFO_NXDN_AES) != 0 && settings_vfo_mode(&sv) == RADIO_MODE_NXDN);
+	boot();
+	if (!sm.view.vfo)
+		req(RREQ_VFO, 1);
+	run(50);
+	CHECK(sm.view.vfo && sm.view.ch.aes_ref != 0 && sm.view.nxdn.tx_cipher == RADIO_NXDN_CIPHER_AES);
+	// No key: still AES, and PTT is refused, never sent in the clear
+	nxdn_aes_keys = false;
+	radio_nxdn_apply(&sm.view.ch, 0);
+	run(2500);
+	req(RREQ_PTT, 1);
+	run(200);
+	CHECK(sm.view.state != RS_TX && !hw.keyed);
+	req(RREQ_PTT, 0);
+	nxdn_aes_keys = true;
+	req(RREQ_MODE, RADIO_MODE_FM);
+	CHECK(sm.view.ch.aes_ref == 0);
+	run(5000);
+	settings_read(&sv);
+	CHECK((sv.vfo_nxdn_aes & SETTINGS_VFO_NXDN_AES) == 0);
+	req(RREQ_VFO, 0);
+	run(50);
+	req(RREQ_ZONE_POS, 2);
+	run(50);
+
+	stored_nxdn[3].conv.tx_key_ref = 11;
 	radio_nxdn_apply(&sm.view.ch, 3);
 	req(RREQ_PTT, 1);
 	CHECK(sm.view.state != RS_TX && !hw.keyed);

@@ -1459,6 +1459,8 @@ static void vfo_copy(radio_sm_t *sm, uint32_t now_ms)
 	v->rx_hz = c->rx_hz;
 	v->tx_hz = c->tx_hz != 0 && !c->dmo ? c->tx_hz : c->rx_hz;
 	v->mode = c->mode;
+	// A plain channel's NXDN AES stays NXDN AES: the VFO never turns it into clear NXDN
+	channel_set_aes_ref(v, c->mode == RADIO_MODE_NXDN && channel_aes_ref(c) != 0 ? 1u : 0u);
 	v->bw = c->bw;
 	v->power = sm->temp_power ? sm->view.power : c->power;
 	if (c->mode == RADIO_MODE_DMR) {
@@ -8094,6 +8096,7 @@ typedef struct {
 	uint16_t rx_tone, tx_tone;
 	uint8_t mode, bw, power, cc, ts, rx_tone_type, tx_tone_type;
 	uint8_t sfr_a;		// its SFR role: a channel's SFR byte A, role 0 none
+	bool nxdn_aes;		// an NXDN VFO is NXDN AES
 } vfo_saved_t;
 
 static void vfo_saved_get(const settings_t *st, uint8_t idx, vfo_saved_t *o)
@@ -8102,7 +8105,8 @@ static void vfo_saved_get(const settings_t *st, uint8_t idx, vfo_saved_t *o)
 	if (idx != 0) {
 		*o = (vfo_saved_t){ st->vfo2_rx_hz, st->vfo2_tx_hz, st->vfo2_talk, st->vfo2_rx_tone, st->vfo2_tx_tone,
 				    st->vfo2_mode, st->vfo2_bw, st->vfo2_power, st->vfo2_cc, st->vfo2_ts,
-				    st->vfo2_rx_tone_type, st->vfo2_tx_tone_type, st->vfo2_sfr };
+				    st->vfo2_rx_tone_type, st->vfo2_tx_tone_type, st->vfo2_sfr,
+				    (st->vfo_nxdn_aes & SETTINGS_VFO2_NXDN_AES) != 0 };
 		return;
 	}
 #endif
@@ -8111,7 +8115,7 @@ static void vfo_saved_get(const settings_t *st, uint8_t idx, vfo_saved_t *o)
 			    settings_vfo_talk_id(st) | (settings_vfo_talk_private(st) ? 0x80000000u : 0),
 			    st->vfo_rx_tone, st->vfo_tx_tone, settings_vfo_mode(st), settings_vfo_bw(st), st->vfo_power,
 			    settings_vfo_cc(st), settings_vfo_ts(st), st->vfo_rx_tone_type, st->vfo_tx_tone_type,
-			    st->vfo_sfr };
+			    st->vfo_sfr, (st->vfo_nxdn_aes & SETTINGS_VFO_NXDN_AES) != 0 };
 }
 
 static void restore_vfo(radio_sm_t *sm, const settings_t *st, uint8_t idx)
@@ -8136,6 +8140,8 @@ static void restore_vfo(radio_sm_t *sm, const settings_t *st, uint8_t idx)
 	if (sm->vfo_ch.mode != v.mode) {
 		sm->view.vfo_drop = (uint8_t)(v.mode + 1u);	// the debug link's vfo_drop: why the VFO came back changed
 	}
+	// NXDN AES where the build has it: a build without it brings the VFO back in plain NXDN, which it can't encrypt
+	channel_set_aes_ref(&sm->vfo_ch, CONFIG_NXDN_AES && sm->vfo_ch.mode == RADIO_MODE_NXDN && v.nxdn_aes ? 1u : 0u);
 	sm->vfo_ch.bw = v.bw == RADIO_BW_25K ? RADIO_BW_25K : RADIO_BW_12K5;
 	sm->vfo_ch.power = v.power < board.power_count ? v.power : CODEPLUG_POWER_DEFAULT;
 	sm->vfo_ch.color_code = v.cc <= 15 ? v.cc : 1;
@@ -8167,6 +8173,8 @@ static void persist_vfo(const radio_sm_t *sm, settings_t *st, uint8_t idx)
 			st->vfo2_tx_tone_type = v->tx_tone.type;
 			st->vfo2_tx_tone = v->tx_tone.value;
 			st->vfo2_sfr = v->sfr_a;
+			st->vfo_nxdn_aes = (uint8_t)((st->vfo_nxdn_aes & ~SETTINGS_VFO2_NXDN_AES) |
+						     (v->mode == RADIO_MODE_NXDN && channel_aes_ref(v) ? SETTINGS_VFO2_NXDN_AES : 0u));
 		}
 #if CONFIG_VFO_DMR
 		st->vfo2_talk = sm->vfo_talk_id | (sm->vfo_talk_private ? 0x80000000u : 0);
@@ -8186,6 +8194,8 @@ static void persist_vfo(const radio_sm_t *sm, settings_t *st, uint8_t idx)
 		st->vfo_tx_tone_type = v->tx_tone.type;
 		st->vfo_tx_tone = v->tx_tone.value;
 		st->vfo_sfr = v->sfr_a;
+		st->vfo_nxdn_aes = (uint8_t)((st->vfo_nxdn_aes & ~SETTINGS_VFO_NXDN_AES) |
+					     (v->mode == RADIO_MODE_NXDN && channel_aes_ref(v) ? SETTINGS_VFO_NXDN_AES : 0u));
 	}
 #if CONFIG_VFO_DMR
 	settings_set_vfo_talk(st, sm->vfo_talk_id, sm->vfo_talk_private);
@@ -9564,9 +9574,14 @@ static void vfo_sfr_request(radio_sm_t *sm, const radio_req_t *req, bool busy, u
 #endif
 
 // A temporary mode change is allowed (a channel of a kind keeps the kind's mode, channel-modes.md 6)
-static bool mode_allowed(const radio_sm_t *sm, int32_t mode)
+static bool mode_allowed(const radio_sm_t *sm, int32_t arg)
 {
-	if (sm->view.ch.kind != CODEPLUG_KIND_NONE || mode == sm->view.ch.mode) {
+	int32_t mode = arg & ~(int32_t)RADIO_MODE_AES;
+	bool aes = (arg & RADIO_MODE_AES) != 0;
+	if (sm->view.ch.kind != CODEPLUG_KIND_NONE || (mode == sm->view.ch.mode && aes == (channel_aes_ref(&sm->view.ch) != 0))) {
+		return false;
+	}
+	if (aes && (mode != RADIO_MODE_NXDN || !CONFIG_NXDN_AES)) {
 		return false;
 	}
 	switch (mode) {
@@ -9588,17 +9603,26 @@ static void mode_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint
 	if (busy || !mode_allowed(sm, req->arg)) {
 		return;
 	}
-	sm->view.ch.mode = (uint8_t)req->arg;
+	sm->view.ch.mode = (uint8_t)(req->arg & ~(int32_t)RADIO_MODE_AES);
+	// NXDN AES on a plain channel or the VFO: aes_ref says it (radio_nxdn.c), 0 in every other mode
+	channel_set_aes_ref(&sm->view.ch, (req->arg & RADIO_MODE_AES) != 0 ? 1u : 0u);
 	if (sm->view.ch.mode == RADIO_MODE_DMR && sm->view.ch.timeslot != 2) {
 		sm->view.ch.timeslot = 1;
 	}
 	split_dmr(sm);
 	if (sm->view.vfo) {
 		sm->vfo_ch.mode = sm->view.ch.mode;	// the VFO's own mode, not a temporary change
+		channel_set_aes_ref(&sm->vfo_ch, channel_aes_ref(&sm->view.ch));
 		sm->vfo_ch.timeslot = sm->view.ch.timeslot;
 	}
 	set_temporary(sm);
 	tune(sm, now_ms);	// the call stack starts or stops with the mode
+#if CONFIG_NXDN_AES
+	// NXDN to NXDN AES and back is the same mode: a running engine takes the cipher now
+	if (sm->view.ch.mode == RADIO_MODE_NXDN && radio_nxdn_running()) {
+		radio_nxdn_apply(&sm->view.ch, air_number(sm));
+	}
+#endif
 }
 
 static void dmr_focus_request(radio_sm_t *sm, const radio_req_t *req)

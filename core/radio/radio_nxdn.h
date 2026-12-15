@@ -39,6 +39,7 @@ typedef struct {
 #define RADIO_NXDN_LATE		0x20u	// ... was entered without its header
 #define RADIO_NXDN_TALK_UNIT	0x40u	// PTT calls a unit, else a group (the settings' unit_call)
 #define RADIO_NXDN_9600		0x80u	// the rate in force is 9600 bit/s, else 4800
+#define RADIO_NXDN_CIPHER_AES	3u	// radio_nxdn_view_t.tx_cipher: NXDN_CIPHER_AES
 
 // The radio view's part (radio_view_t.nxdn): the call heard now, or the last one
 typedef struct {
@@ -52,6 +53,8 @@ typedef struct {
 	uint16_t src;		// the caller's unit ID, 0 not known yet
 	uint16_t dst;		// the group or unit called
 	uint16_t talk;		// what PTT calls (the settings' tx_dst): a group, or a unit with RADIO_NXDN_TALK_UNIT
+	uint8_t tx_cipher;	// what PTT sends: 0 clear, RADIO_NXDN_CIPHER_AES, ... (NXDN_CIPHER_*), while it runs
+	uint8_t tx_key_id;	// ... with this key ID
 } radio_nxdn_view_t;
 
 // Counters for the debug link (any task reads them; the radio task writes them while NXDN runs)
