@@ -280,6 +280,8 @@ static void noise_syms(uint16_t n)
 }
 
 // tx_air[from..] into a receiver in 48-symbol chunks; the call layer's stats back
+static bool play_encrypted;	// the next receive's nxdn_call_rx_t.play_encrypted
+
 static nxdn_call_stats_t receive(const air_mode_t *mode, uint8_t ran, uint32_t from, bool soft)
 {
 	static uint8_t fbuf[NXDN_FRAME_BYTES];
@@ -289,6 +291,7 @@ static nxdn_call_stats_t receive(const air_mode_t *mode, uint8_t ran, uint32_t f
 
 	memset(&got, 0, sizeof got);
 	nxdn_call_rx_init(&c, ran, &sink, NULL);
+	c.play_encrypted = play_encrypted;
 	air_framer_init(&fr, mode, &c.rx, fbuf, fsoft, NXDN_FRAME_SYMS);
 	for (uint32_t at = from; at < tx_n; at += 48) {
 		uint8_t hard[12] = { 0 };
@@ -446,6 +449,12 @@ static void testCalls(void)
 	st = receive(&nxdn_air_mode, 7, 0, true);
 	CHECK(got.starts == 1 && got.call.vcall.cipher == NXDN_CIPHER_AES && got.voice == 0 && st.voice_held == 16,
 	      "encrypted: voice %u held %u", got.voice, st.voice_held);
+	// Play encrypted calls: the same call's voice is handed on as received, without a key
+	play_encrypted = true;
+	st = receive(&nxdn_air_mode, 7, 0, true);
+	play_encrypted = false;
+	CHECK(got.starts == 1 && got.voice == 16 && voice_in_order(0, 16) && st.voice_held == 0,
+	      "encrypted, played: voice %u held %u", got.voice, st.voice_held);
 
 	// 9600 bit/s, EHR: every second frame is FACCH1; voice the same
 	v.cipher = NXDN_CIPHER_NONE;

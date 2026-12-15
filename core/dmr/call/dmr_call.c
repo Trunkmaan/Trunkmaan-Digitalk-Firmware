@@ -907,14 +907,19 @@ static void rx_play(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 #else
 	bool drop = pi || !s.cfg.privacy;
 #endif
-	if (enc && drop) {
+	if (enc && drop && !s.cfg.listen.play_encrypted) {
 		stats.rx_enc_dropped++;
 		TR_WHAT('e');
 		sink_lost(DMR_AMBE_FRAMES_PER_BURST);
 		return;
 	}
-	if (enc && !pi)
+	if (enc && drop) {
+		// Played as it came, noise without the key (a failed crypt hook may have changed v)
+		memcpy(v, b->payload, DMR_VOICE_BYTES);
+		stats.rx_enc_raw++;
+	} else if (enc && !pi) {
 		s.cfg.privacy(v, i, false, s.cfg.privacy_ctx);
+	}
 	stats.rx_voice_bursts++;
 	TR_WHAT('p');
 	if (s.sink && s.sink->frame)

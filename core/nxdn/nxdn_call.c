@@ -139,7 +139,7 @@ static bool playable(const nxdn_call_rx_t *c)
 	aes = call->vcall.cipher == NXDN_CIPHER_AES && c->aes;
 #endif
 
-	return call->have_vcall && (clear || scrambled || aes) &&
+	return call->have_vcall && (clear || scrambled || aes || c->play_encrypted) &&
 	       (mode == NXDN_VOICE_4800_EHR || mode == NXDN_VOICE_9600_EHR);
 }
 
@@ -309,7 +309,7 @@ static void on_frame(const nxdn_rx_frame_t *f, void *ctx)
 		}
 		nxdn_vch_get(f->hard, n, ehr);
 #if CONFIG_NXDN_SCRAMBLER
-		if (c->call.vcall.cipher == NXDN_CIPHER_SCRAMBLE &&
+		if (c->call.vcall.cipher == NXDN_CIPHER_SCRAMBLE && c->scramble_key &&
 		    (!sf || f->sacch_errs < 0 || !nxdn_scramble_vch(c->scramble_key, NXDN_SR_PART(f->sacch[0]), n, ehr))) {
 			c->stats.voice_held++;
 			continue;
@@ -317,7 +317,7 @@ static void on_frame(const nxdn_rx_frame_t *f, void *ctx)
 #endif
 #if CONFIG_NXDN_AES
 		// Encrypted voice needs its place: a frame without its SACCH is held, as scrambled voice is
-		if (c->call.vcall.cipher == NXDN_CIPHER_AES &&
+		if (c->call.vcall.cipher == NXDN_CIPHER_AES && c->aes &&
 		    (!sf || f->sacch_errs < 0 || !aes_voice(c, NXDN_SR_PART(f->sacch[0]), n, ehr))) {
 			c->stats.voice_held++;
 			continue;

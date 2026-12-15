@@ -475,6 +475,9 @@ typedef enum {
 	// UI_SIG_STEP(event, step, Hz, ms). Write only
 	UI_SET_SIG_STEP,
 	UI_SET_BLUETOOTH,	// use the Bluetooth module or ignore it, powered either way (CONFIG_BT_PTT; bt_off inverted)
+	// Encrypted DMR, P25 and NXDN calls without their key are played as received, noise: 1 on, 0 muted (the default;
+	// Settings > Talk & listen, a test aid; radio_settings_t.play_encrypted)
+	UI_SET_PLAY_ENCRYPTED,
 	UI_SET_COUNT
 } ui_setting_t;
 

@@ -1983,6 +1983,7 @@ static void dmr_configure(radio_sm_t *sm)
 	cfg.listen.groups = sm->listen;
 	cfg.listen.group_count = sm->listen_count;
 	cfg.listen.accept_bad_crc = ch->accept_bad_crc;
+	cfg.listen.play_encrypted = sm->set.play_encrypted;
 	// The channel's TX time-out when it has one, else the radio's
 	cfg.tot_s = sm->view.tot_s;	// apply_tot: the channel's, else the radio's
 	if (sm->set.reply_s <= 30u) {
@@ -7066,6 +7067,17 @@ static void air_permit_tick(radio_sm_t *sm, uint32_t now_ms)
 #endif
 }
 
+// Play encrypted calls, to each air mode's module (their engines take it at the next begin or apply)
+static void air_play_encrypted(const radio_sm_t *sm)
+{
+#if CONFIG_NXDN
+	radio_nxdn_play_encrypted(sm->set.play_encrypted);
+#endif
+#if CONFIG_P25
+	radio_p25_play_encrypted(sm->set.play_encrypted);
+#endif
+}
+
 // The settings sent while it transmitted (RREQ_P25_SET, RREQ_NXDN_SET): the engine takes them now
 static void air_apply(radio_sm_t *sm)
 {
@@ -8434,6 +8446,7 @@ static void settings_to_radio(const settings_t *st, radio_settings_t *s)
 	s->scan_beep = (st->rs_flags & SETTINGS_RS_SCAN_BEEP) != 0;
 	s->key_beep = (st->rs_flags & SETTINGS_RS_KEY_BEEP) != 0;
 	s->talk_permit = (st->rs_flags & SETTINGS_RS_NO_TALK_PERMIT) == 0;
+	s->play_encrypted = (st->rs_flags & SETTINGS_RS_PLAY_ENCRYPTED) != 0;
 	s->scan_resume = st->rs_scan_resume;
 	s->scan_hold_s = st->rs_scan_hold_s;
 	s->scan_delay_ms = st->rs_scan_delay_ms;
@@ -8460,7 +8473,8 @@ static void radio_to_settings(const radio_settings_t *s, uint32_t now_ms)
 	st->rs_flags = (uint8_t)((s->roger_beep ? SETTINGS_RS_ROGER_BEEP : 0) | (s->tx_inhibit ? SETTINGS_RS_TX_INHIBIT : 0) |
 				 (s->scan_priority ? SETTINGS_RS_SCAN_PRIORITY : 0) |
 				 (s->scan_beep ? SETTINGS_RS_SCAN_BEEP : 0) | (s->key_beep ? SETTINGS_RS_KEY_BEEP : 0) |
-				 (s->talk_permit ? 0 : SETTINGS_RS_NO_TALK_PERMIT));
+				 (s->talk_permit ? 0 : SETTINGS_RS_NO_TALK_PERMIT) |
+				 (s->play_encrypted ? SETTINGS_RS_PLAY_ENCRYPTED : 0));
 	st->rs_scan_resume = s->scan_resume;
 	st->rs_scan_hold_s = s->scan_hold_s;
 	st->rs_scan_delay_ms = s->scan_delay_ms;
@@ -8501,10 +8515,14 @@ static void radio_to_settings(const radio_settings_t *s, uint32_t now_ms)
 
 static void use_settings(radio_sm_t *sm, const radio_settings_t *s, uint32_t now_ms)
 {
+#if CONFIG_AIR
+	bool enc_changed = s->play_encrypted != sm->set.play_encrypted;
+#endif
 #if CONFIG_DMR
 	bool inhibit_changed = s->tx_inhibit != sm->set.tx_inhibit;
 	bool reply_changed = s->reply_s != sm->set.reply_s || s->sfr_rx != sm->set.sfr_rx ||
-		s->talk_permit != sm->set.talk_permit	// the permit hold (permit_before_key)
+		s->talk_permit != sm->set.talk_permit ||	// the permit hold (permit_before_key)
+		s->play_encrypted != sm->set.play_encrypted
 #if CONFIG_SIG_TONES
 		|| s->sig_dmr[SIG_EV_BEGIN] != sm->set.sig_dmr[SIG_EV_BEGIN]
 #endif
@@ -8519,6 +8537,12 @@ static void use_settings(radio_sm_t *sm, const radio_settings_t *s, uint32_t now
 	roam_set_cfg(&sm->roam, &rc);
 #endif
 	activity(sm, now_ms);
+#if CONFIG_AIR
+	air_play_encrypted(sm);
+	if (enc_changed) {
+		air_apply(sm);	// the engine that runs takes it now (after a transmission, if one is on)
+	}
+#endif
 #if CONFIG_DMR
 	if (inhibit_changed) {
 		hotspot_arm(sm);	// the hotspot's keying stays armed between bursts: dropped or armed again
@@ -8955,6 +8979,9 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 	sm->base_squelch = RADIO_SQUELCH_DEFAULT;
 	sm->view.squelch = RADIO_SQUELCH_DEFAULT;
 	settings_to_radio(&st, &sm->set);	// as saved (docs/spec/settings-store.md 3)
+#if CONFIG_AIR
+	air_play_encrypted(sm);
+#endif
 #if CONFIG_DMR
 	sm->dmr_killed = (st.t3_kill & SETTINGS_T3_KILLED) != 0;	// a kill holds in a build without trunking too
 	sm->view.dmr.killed = sm->dmr_killed;

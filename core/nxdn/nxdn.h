@@ -225,6 +225,9 @@ typedef struct {
 	bool sf_vcall_seen;
 	uint8_t ran_next;		// a SACCH's RAN other than the call's, + 1, until the next SACCH confirms it (0: none)
 	uint16_t scramble_key;		// zero disables NXDN scramble decryption
+	// Encrypted voice without its key passes as received (the radio's Play encrypted calls, set by the engine): a
+	// test aid, it is noise to the listener. Else held
+	bool play_encrypted;
 #if CONFIG_NXDN_AES
 	// AES (docs/spec/nxdn.md 5.1). aes: the key of the call's key ID, set by the engine; NULL: none (held)
 	const aes256_ctx_t *aes;

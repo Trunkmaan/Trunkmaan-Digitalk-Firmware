@@ -649,6 +649,13 @@ static void testCallLayer(void)
 	CHECK(cs.starts == 1 && cs.ends == 1 && cs.call.lc.lcf == P25_LCF_UNIT && cs.call.lc.dst == 1234 && cs.call.lc.src == 7654321, "unit call fields");
 	CHECK(cs.call.algid == 0xAA && cs.call.kid == 0x1234 && cs.updates == 2, "encryption seen: algid %02x kid %04x updates %u", cs.call.algid, cs.call.kid, cs.updates);
 	CHECK(cs.nvoice == 9, "only the LDU before the encryption sync was played: %u frames", cs.nvoice);
+	// Play encrypted calls: every LDU is handed on as received, those after the encryption sync too
+	memset(&cs, 0, sizeof(cs));
+	p25_call_rx_init(&c, P25_NAC_ANY, &cs_sink, &c);
+	c.play_encrypted = true;
+	air_framer_init(&fr, &p25_air_mode, &c.rx, fbuf, NULL, P25_UNIT_SYMS_MAX);
+	run(&fr, 100, 0, 0);
+	CHECK(cs.call.algid == 0xAA && cs.nvoice == 3 * P25_VOICE_FRAMES, "encrypted, played: %u frames", cs.nvoice);
 }
 
 int main(void)

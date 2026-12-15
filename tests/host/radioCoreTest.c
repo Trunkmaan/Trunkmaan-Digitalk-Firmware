@@ -5515,16 +5515,20 @@ static void test_ui_glue(void)
 	CHECK(dtmf_blocked);
 	ui_svc_dtmf_block(false);
 	CHECK(!dtmf_blocked);
-	// Talk permit tone: the radio core's, saved with its settings
+	// Talk permit tone and Play encrypted calls (off until set): the radio core's, saved with its settings
 	CHECK(ui_svc_setting_get(UI_SET_TALK_PERMIT) == 1);
+	CHECK(ui_svc_setting_get(UI_SET_PLAY_ENCRYPTED) == 0 && !sm.set.play_encrypted);
 	ui_svc_apply(UI_SET_TALK_PERMIT, 0);
+	ui_svc_apply(UI_SET_PLAY_ENCRYPTED, 1);
 	run(20);
 	CHECK(!sm.set.talk_permit && ui_svc_setting_get(UI_SET_TALK_PERMIT) == 0);
+	CHECK(sm.set.play_encrypted && ui_svc_setting_get(UI_SET_PLAY_ENCRYPTED) == 1);
 	settings_read(&sv);
-	CHECK(sv.rs_flags & SETTINGS_RS_NO_TALK_PERMIT);
+	CHECK((sv.rs_flags & SETTINGS_RS_NO_TALK_PERMIT) && (sv.rs_flags & SETTINGS_RS_PLAY_ENCRYPTED));
 	ui_svc_apply(UI_SET_TALK_PERMIT, 1);
+	ui_svc_apply(UI_SET_PLAY_ENCRYPTED, 0);
 	run(20);
-	CHECK(sm.set.talk_permit);
+	CHECK(sm.set.talk_permit && !sm.set.play_encrypted);
 	// Signaling tones (Settings > Sound, sigtone.h): the default until set; a set reaches the radio core, which clamps
 	// it (no on air copy of a reception's end), saves it in settings_t and gives it back; an old record reads default
 	for (int ev = 0; ev < SIG_EV_COUNT; ev++) {

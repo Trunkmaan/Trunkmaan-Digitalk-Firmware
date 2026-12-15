@@ -87,6 +87,9 @@ typedef struct {
 	bool any_cc;		// monitor: any color code too
 	bool both_ts;		// monitor: either timeslot, the first call heard until it ends
 	bool accept_bad_crc;	// the channel's Accept invalid CRC: a header / terminator LC that fails, taken when it repeats
+	// Encrypted voice without its key (no key loaded, or none for its algorithm and key ID) is played as received,
+	// noise to the listener: the radio's Play encrypted calls, a test aid. Else dropped
+	bool play_encrypted;
 	const uint32_t *groups;	// the channel's listen list (RX group list), owned by the caller, may be NULL
 	uint16_t group_count;
 	bool (*group_ok)(uint32_t tg, void *ctx);	// optional lookup instead of / besides the table
@@ -321,6 +324,7 @@ typedef struct {
 	uint32_t rx_lost_frames;	// frames reported lost to the sink (missing bursts, voice lost, no privacy key)
 	uint32_t rx_dup_dropped;	// voice bursts dropped as a repeated report of the previous one
 	uint32_t rx_enc_dropped;	// voice bursts not played: privacy without a key
+	uint32_t rx_enc_raw;		// ... played as received instead (dmr_listen_t.play_encrypted)
 	uint32_t tx_calls;		// transmissions started
 	uint32_t tx_denied;		// PTT refused (any dmr_tx_error_t)
 	uint32_t tx_underruns;		// voice frames sent as silence

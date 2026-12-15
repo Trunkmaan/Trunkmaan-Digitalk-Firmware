@@ -192,6 +192,9 @@ typedef struct {
 	bool active;
 	p25_call_t call;
 	p25_call_stats_t stats;
+	// Encrypted voice passes as received, noise without the key (the radio's Play encrypted calls, set by the
+	// engine); else it stays here
+	bool play_encrypted;
 } p25_call_rx_t;
 
 // nac as p25_rx_init. Hand &c->rx to air_framer_init as the mode's context

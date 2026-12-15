@@ -102,9 +102,11 @@ static void rx_keys(nxdn_engine_t *e, const nxdn_call_t *c)
 #endif
 }
 
-// Whether the call's voice can be played: clear, or encrypted with a key we have
+// Whether the call's voice can be played: clear, or encrypted with a key we have, or any with Play encrypted calls
 static bool decryptable(const nxdn_engine_t *e, const nxdn_call_t *c)
 {
+	if (e->cfg.play_encrypted)
+		return true;
 	switch (c->vcall.cipher) {
 	case NXDN_CIPHER_NONE:
 		return !c->iv;
@@ -252,6 +254,7 @@ bool nxdn_engine_begin(nxdn_engine_t *e, const hal_air_t *air, const nxdn_engine
 	e->ctx = ctx;
 	e->mode = nxdn_engine_mode(cfg->rate9600);
 	nxdn_call_rx_init(&e->rx, cfg->rx_ran, &sink, e);
+	e->rx.play_encrypted = cfg->play_encrypted;
 	return air_session_open(&e->session, air, e->mode, &e->rx.rx, e->frame, e->soft, NXDN_FRAME_SYMS, &ops, e);
 }
 
@@ -280,6 +283,7 @@ void nxdn_engine_set(nxdn_engine_t *e, const nxdn_engine_cfg_t *cfg)
 	e->cfg = *cfg;
 	e->cfg.rate9600 = rate;		// the mode is the session's: a new rate is a new session
 	e->rx.rx.ran = cfg->rx_ran;
+	e->rx.play_encrypted = cfg->play_encrypted;
 	rx_keys(e, &e->rx.call);
 	e->recheck = true;
 }

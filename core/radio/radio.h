@@ -100,6 +100,9 @@ typedef struct {
 	uint8_t beep_level;	// 0 = silent .. 100: the loudest a beep gets (it follows the volume up to this)
 	bool key_beep;		// radio_req_beep(BEEP_KEY) sounds
 	bool talk_permit;	// DMR, P25, NXDN: the talk permit tone when a transmission starts (channels without no_beep)
+	// DMR, P25, NXDN: encrypted calls without their key are played as received, noise to the listener (Settings >
+	// Talk & listen > Play encrypted calls, a test aid); else muted, as before
+	bool play_encrypted;
 	uint8_t tones_off;	// Settings > Sound tones off, bit n for radio_tone_rows[n] (radio_keys.h); a key of the
 				// codeplug's settings area holds over it (docs/spec/codeplug-settings.md 5.2)
 	// Signaling tones (sigtone.h), by sig_event_t: where each sounds in DMR and FM (sig_out_t), 0 = the radio's own

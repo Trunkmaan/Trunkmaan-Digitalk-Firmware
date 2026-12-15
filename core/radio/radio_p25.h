@@ -151,6 +151,9 @@ bool radio_p25_in_force(radio_p25_settings_t *out);
 bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id);
 void radio_p25_end(void);
 bool radio_p25_running(void);
+// The radio's Play encrypted calls (radio_settings_t.play_encrypted): taken at the next begin or apply, a trunked
+// channel's at its next voice channel
+void radio_p25_play_encrypted(bool on);
 // The engine runs a trunked channel (P25T, CONFIG_P25_TRUNK): the follower tunes
 bool radio_p25_trunked(void);
 void radio_p25_retuned(void);

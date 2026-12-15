@@ -56,7 +56,7 @@ typedef struct {
 	  "screen=message focus=Full_message", 1, false }, \
 	{ "7 PTT in Full message calls the sender", "msg:9991234," LONG_TEXT " wait:9000 ok 2 ok ok", "ptt", \
 	  "txid=9991234 txpriv=1", 1, false },
-#define TALK_BACK	"ok 7 3 down down down down down down down down down down ok long:back quick 7 ctx 3 5 ok "	// on, and A 3 / B 5
+#define TALK_BACK	"ok 7 3 down down down down down down down down down down down ok long:back quick 7 ctx 3 5 ok "	// on, and A 3 / B 5
 
 static const flow_t flows[] = {
 #if CONFIG_SATELLITE_TLE
@@ -516,7 +516,7 @@ static const flow_t flows[] = {
 #endif
 	{ "S FM broadcast step on a radio with the receiver", "bcast", "ok 7 3 down down down down down", "shows=FM_broadcast_step",
 	  8, false },
-	{ "11 dual watch talk back on", "", "ok 7 3 down down down down down down down down down down ok", "shows=Dual_watch_talk_back", 14,
+	{ "11 dual watch talk back on", "", "ok 7 3 down down down down down down down down down down down ok", "shows=Dual_watch_talk_back", 15,
 	  false },
 	{ "11 dual watch talk back: a call on B", TALK_BACK, "tune:b call:9991234,91,g wait:4000", "dual=1 sel=B", 0,
 	  false },
@@ -915,6 +915,9 @@ static const flow_t flows[] = {
 	{ "S Up/Down: back to the default", "ok 7 8 down down ok ok long:back up", "down", "talk=3100", 1, false },
 	{ "S hear all by default", "ok 7 3 down down down down down down down down ok long:back", "up up", "hearall=1 pos=5", 2, false },
 	{ "S hear all by default: BACK", "ok 7 3 down down down down down down down down ok long:back up up", "back", "hearall=0", 1, false },
+	{ "S play encrypted calls", "", "ok 7 3 down down down down down down down down down", "set163=0 shows=Play_encrypted_calls",
+	  12, false },
+	{ "S play encrypted calls on", "", "ok 7 3 down down down down down down down down down ok", "set163=1", 13, false },
 	{ "S mic noise reduction off", "", "ok 7 3 down down down down down down down ok", "set70=0", 11, false },
 	// Mic AGC on: Mic gain (the row above) shows "AGC", is dimmed and says why
 	{ "S mic AGC on", "", "ok 7 3 down down down down down down ok", "set71=1 shows=AGC", 10, false },

@@ -100,6 +100,8 @@ bool radio_nxdn_begin(const channel_t *ch, uint16_t number);
 void radio_nxdn_end(void);
 bool radio_nxdn_running(void);
 void radio_nxdn_retuned(void);
+// The radio's Play encrypted calls (radio_settings_t.play_encrypted): taken at the next begin or apply
+void radio_nxdn_play_encrypted(bool on);
 // The settings changed: the engine takes them (not while transmitting). A new rate starts the engine over
 void radio_nxdn_apply(const channel_t *ch, uint16_t number);
 // Every tick: the view and the counters. True when the view changed

@@ -3213,6 +3213,16 @@ static void test_emb_pi_not_privacy(void)
 		rx_header(enc, 1, 0, DMR_SYNC_MS, true);
 		run_ms(500);
 	}
+	// Play encrypted calls: the same call is played as received, every burst the other one dropped
+	c.listen.play_encrypted = true;
+	setup(&c);
+	rx_call(enc, 1, true, 0, 0, false, &frame);
+	rx_superframes_pi(enc, 2, 0, &frame);
+	dmr_call_get_stats(&st);
+	CHECK(V()->caller.encrypted && st.rx_encrypted_calls == 1 && st.rx_enc_dropped == 0 && st.rx_enc_raw == 12u);
+	CHECK(sink_log.frames == 36 && sink_log.losts == 0);
+	rx_header(enc, 1, 0, DMR_SYNC_MS, true);
+	run_ms(500);
 }
 
 // An emergency call (docs/spec/dmr-emergency.md 3): the emergency service option in the voice LC headers, the embedded

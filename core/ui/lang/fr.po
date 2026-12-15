@@ -4033,6 +4033,11 @@ msgid "Monitor by default"
 msgstr "Moniteur par défaut"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_PLAY_ENCRYPTED_CALLS"
+msgid "Play encrypted calls"
+msgstr "Écouter appels chiffrés"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_SHOW_TALKER_ALIAS"
 msgid "Show talker alias"
 msgstr "Afficher l'alias"
@@ -4421,6 +4426,11 @@ msgstr "Indisponible radio"
 msgctxt "WHY_MIC_AGC_NOT_IN_BUILD"
 msgid "Mic AGC: not in this build"
 msgstr "AGC mic indispo"
+
+#: core/ui/ui_menus.c
+msgctxt "WHY_DIGITAL_NOT_IN_BUILD"
+msgid "Digital modes: not in this build"
+msgstr "Modes numériques N/D"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_DMON_NOT_IN_BUILD"

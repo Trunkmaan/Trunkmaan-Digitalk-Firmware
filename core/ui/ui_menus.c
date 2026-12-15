@@ -6985,6 +6985,8 @@ static const set_item_t s_talk[] = {
 		UI_SET_NOISE_REDUCTION),
 	TOGGLE(TRN(SET_LABEL_MONITOR_BY_DEFAULT, "Monitor by default"), "digital monitor promiscuous hear all",
 		UI_SET_HEAR_ALL_DEFAULT),
+	TOGGLE(TRN(SET_LABEL_PLAY_ENCRYPTED_CALLS, "Play encrypted calls"), "privacy AES scrambler key unmute noise test",
+		UI_SET_PLAY_ENCRYPTED),
 	TOGGLE(TRN(SET_LABEL_SHOW_TALKER_ALIAS, "Show talker alias"), NULL, UI_SET_ALIAS_SHOW),
 #if CONFIG_DUAL_WATCH
 	TOGGLE(TRN(SET_LABEL_DUAL_TALK_BACK, "Dual watch talk back"), "reply other channel A B", UI_SET_DUAL_TALK_BACK),
@@ -7657,6 +7659,8 @@ static const char *set_why_not(const set_item_t *s)
 		if (!CONFIG_DMR)
 			return TR(WHY_MIC_AGC_NOT_IN_BUILD, "Mic AGC: not in this build");
 		return vocoder_has(VOCODER_OPT_AGC) ? NULL : TR(WHY_NOT_ON_THIS_RADIO, "Not on this radio");
+	case UI_SET_PLAY_ENCRYPTED:
+		return CONFIG_DMR || CONFIG_AIR ? NULL : TR(WHY_DIGITAL_NOT_IN_BUILD, "Digital modes: not in this build");
 	case UI_SET_HEAR_ALL_DEFAULT:
 		return feats() & UI_FEAT_HEAR_ALL ? NULL :
 			TR(WHY_DMON_NOT_IN_BUILD, "Digital monitor: not in this build");

@@ -4035,6 +4035,11 @@ msgid "Monitor by default"
 msgstr "默认监听"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_PLAY_ENCRYPTED_CALLS"
+msgid "Play encrypted calls"
+msgstr "播放加密通话"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_SHOW_TALKER_ALIAS"
 msgid "Show talker alias"
 msgstr "显示主叫别名"
@@ -4423,6 +4428,11 @@ msgstr "本机不支持"
 msgctxt "WHY_MIC_AGC_NOT_IN_BUILD"
 msgid "Mic AGC: not in this build"
 msgstr "麦克风 AGC：本版本无"
+
+#: core/ui/ui_menus.c
+msgctxt "WHY_DIGITAL_NOT_IN_BUILD"
+msgid "Digital modes: not in this build"
+msgstr "数字模式：本版本无"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_DMON_NOT_IN_BUILD"

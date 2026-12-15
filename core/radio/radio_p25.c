@@ -98,6 +98,7 @@ static const radio_p25_settings_t defaults = {
 	.unit_call = false, .tx_dst = 1, .unit_id = 0,
 };
 static radio_p25_settings_t set;
+static bool play_encrypted;	// radio_p25_play_encrypted
 static p25_mem_t *mem;			// while running
 static radio_p25_stats_t stats;
 static p25_call_stats_t call_base;	// the call layer's counters when the engine started (they restart with it)
@@ -263,6 +264,7 @@ void radio_p25_params(const channel_t *ch, uint16_t number, uint32_t own_id, p25
 
 	memset(cfg, 0, sizeof(*cfg));
 	cfg->silence = SILENCE;
+	cfg->play_encrypted = play_encrypted;
 	if (number != 0 && p25_conv_load(number, ch, &cc)) {
 		// A stored P25 channel (docs/spec/p25-codeplug.md 2). Selective: its talk group, everyone and unit calls to
 		// us; a channel that calls a unit or everyone keeps only the last two
@@ -462,6 +464,7 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, bool
 
 	memset(cfg, 0, sizeof(*cfg));
 	cfg->silence = SILENCE;
+	cfg->play_encrypted = play_encrypted;
 	cfg->rx_nac = cfg->tx_nac = l->sys.cc_nac;
 	cfg->unit_id = c->unit_id;
 	talk_lc(&cfg->tx_lc, false, l->talk_group);
@@ -820,6 +823,11 @@ void radio_p25_retuned(void)
 	if (mem != NULL) {
 		p25_engine_retuned(&mem->eng);
 	}
+}
+
+void radio_p25_play_encrypted(bool on)
+{
+	play_encrypted = on;
 }
 
 void radio_p25_apply(const channel_t *ch, uint16_t number, uint32_t own_id)

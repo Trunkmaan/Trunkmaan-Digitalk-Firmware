@@ -228,7 +228,9 @@ Basic privacy (`CONFIG_DMR_PRIVACY`): Motorola BP (key 1-255) and Anytone 16-bit
 is XORed onto the 49 AMBE+2 parameter bits of each frame by superframe position: on TX as the burst is queued (the
 encoder's bits as they are), on RX before the voice sink (after the FEC decode, `core/dmr/ambe/ambeFec.c`). With a key
 loaded our calls carry FID 0x10 and the privacy service option (0x40), and received calls with the privacy service
-option are descrambled. Without a key such bursts are never played; they count as `rx_enc_dropped`.
+option are descrambled. Without a key such bursts are not played; they count as `rx_enc_dropped`. With
+`dmr_listen_t.play_encrypted` (the radio's Play encrypted calls, a test aid) they are played as received instead, noise
+to the listener, and count as `rx_enc_raw`.
 
 The same key covers packet data where its scheme defines a data form (Motorola BP encrypts it, Anytone BP blocks
 data TX): [dmr-data.md](dmr-data.md) 13.
@@ -242,7 +244,8 @@ encrypted. Its algorithm ID (octet 0), key ID (octet 2) and MI (octets 3-6) go t
 `pi_key`, `pi_mi`); octet 1 is not interpreted (0x10 from the radios measured, their FID). A PI header heard just
 before a late entry is attached to that call, and a call that fades and resumes by late entry keeps its PI header. The
 static keystream can't undo an MI-based scheme, so such a call plays only through the crypt hook (`dmr_crypt_fn`,
-5.1) with a key for its algorithm and key ID; otherwise it is dropped as `rx_enc_dropped`. We send PI headers only for our own AES overs (5.1).
+5.1) with a key for its algorithm and key ID; otherwise it is dropped as `rx_enc_dropped`, or played as received with
+`play_encrypted` (`rx_enc_raw`). We send PI headers only for our own AES overs (5.1).
 
 ### 5.1 AES-256 with a message indicator
 

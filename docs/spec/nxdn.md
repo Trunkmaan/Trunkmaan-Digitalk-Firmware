@@ -136,6 +136,8 @@ Receive:
 
 Voice is handed on only once the VCALL is in, no VCALL_IV was seen, the voice option is half rate (4800 or 9600 EHR),
 and the cipher is clear or scramble with a configured key. Everything else is counted (`voice_held`), not played.
+With `play_encrypted` (the radio's Play encrypted calls, a test aid; `nxdn_engine_cfg_t` and `nxdn_call_rx_t`) an
+encrypted call without its key is played as received, noise to the listener; one with its key is decrypted as before.
 Scrambled voice requires a valid SACCH to identify its superframe position; frames without it are held.
 
 Transmit (TS 1-B 4.1.3): preamble, a header frame (SACCH IDLE, VCALL in both FACCH1), superframe frames (SACCH VCALL

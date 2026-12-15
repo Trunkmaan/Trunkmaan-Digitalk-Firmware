@@ -53,6 +53,8 @@ typedef struct {
 	uint8_t system;		// traffic-key system for this channel
 #endif
 	const uint8_t *silence;	// a voice frame of silence (NXDN_EHR_BYTES), from the vocoder
+	// Encrypted calls without their key are played as received, noise (Play encrypted calls); else held
+	bool play_encrypted;
 } nxdn_engine_cfg_t;
 
 typedef struct {

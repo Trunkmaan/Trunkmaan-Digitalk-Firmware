@@ -39,6 +39,7 @@ static const radio_nxdn_settings_t defaults = {
 	.tx_dst = 1, .emergency = false,
 };
 static radio_nxdn_settings_t set;
+static bool play_encrypted;	// radio_nxdn_play_encrypted
 static nxdn_engine_t *eng;		// while running
 static radio_nxdn_stats_t stats;
 static nxdn_call_stats_t call_base;	// the call layer's counters already counted (they restart with the engine)
@@ -104,6 +105,7 @@ static void params(const channel_t *ch, uint16_t number, nxdn_engine_cfg_t *c)
 
 	memset(c, 0, sizeof(*c));
 	c->silence = dmr_ambe_silence;
+	c->play_encrypted = play_encrypted;
 #if CONFIG_NXDN_SCRAMBLER || CONFIG_NXDN_AES
 	c->system = CODEPLUG_SYSTEM_NONE;
 #endif
@@ -405,6 +407,11 @@ void radio_nxdn_retuned(void)
 {
 	if (eng != NULL)
 		nxdn_engine_retuned(eng);
+}
+
+void radio_nxdn_play_encrypted(bool on)
+{
+	play_encrypted = on;
 }
 
 void radio_nxdn_apply(const channel_t *ch, uint16_t number)

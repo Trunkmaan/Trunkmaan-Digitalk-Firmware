@@ -676,6 +676,13 @@ static void testSquelch(void)
 		      r[1].nvoice == 0 && r[1].e.rx.stats.voice_held >= 28, "encrypted: calls %u cipher %u iv %u voice %u held %u",
 		      w.rx_calls, w.rx.vcall.cipher, w.rx.iv, r[1].nvoice, r[1].e.rx.stats.voice_held);
 	}
+	// Play encrypted calls: the same call is played, noise, though no key is loaded
+	r[1].e.cfg.play_encrypted = true;
+	nxdn_engine_set(&r[1].e, &r[1].e.cfg);
+	r[1].starts = 0;
+	r[1].nvoice = 0;
+	send_encrypted();
+	CHECK(r[1].starts == 1 && r[1].nvoice >= 28, "encrypted, played: starts %u voice %u", r[1].starts, r[1].nvoice);
 	// A closed engine refuses
 	nxdn_engine_end(&r[0].e);
 	CHECK(!nxdn_engine_tx_prepare(&r[0].e), "closed: no transmit");
