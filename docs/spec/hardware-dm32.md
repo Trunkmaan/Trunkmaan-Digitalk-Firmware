@@ -1815,6 +1815,21 @@ transmission). Checked on this radio against the SDR bench, at the lowest power,
 | NXDN receive ([nxdn.md](nxdn.md), `test_nxdn_rx_from_bench`) | 9600 and 4800 bit/s: a call each, 21 and 12 frames, 40 voice frames each |
 | NXDN transmit (`test_nxdn_tx_off_air`) | 9600 and 4800 bit/s: 77 and 39 frames, no CRC failure |
 
+The transmit lead is four idle slots (120 ms) after the carrier, not the driver's two (`HRC7000_AIR_TX_LEAD_SLOTS`
+in `board.mk`). With two, a radio receiving through the soft modem (an FM receive tap) lost the header of every NXDN
+call from this radio: the LICH decoded, then the SACCH and both FACCH1 failed, so the receiver joined at the next
+superframe. An AES call lost its first session that way (the header carries the session's VCALL_IV), and the start of
+its audio was late. The soft modem holds a frame's level and offset from its sync, so a carrier still settling across
+the header slices it wrong; this radio's own receiver did not see it. (measured, 2026-12-15, 9600 bit/s at close
+range, 5 W and 0.5 W, the receiver's NXDN counters over three calls each)
+
+| Lead | Receiver's SACCH / FACCH1 failures | Voice frames held | Calls joined late |
+|---|---|---|---|
+| Two slots (60 ms) | 3 / 4 | 108 | every one |
+| Four slots (120 ms) | 0 / 0 | 0 | none |
+
+A call between two soft modem radios lost no header, so the receiver was not the cause. Three slots were not tried.
+
 Not checked: a call with a radio of another make, a live trunked system, sensitivity, and the receive copy's
 calibration (modem-hrc7000.md 10.4).
 

@@ -1129,7 +1129,8 @@ between slots. One 36-byte TX RAM half is one 144-symbol chunk (30 ms at 4800 sy
    (10.3); TXRX 0, SLOTON 0, WORK_MODE 0x80 then 0x22; both halves idle (the profile's idle byte); LAYER2_CONTROL
    0x82 (own TX timing); AUDIO_BUFFER_CLR 3. The copy stops for the transmission.
 2. The first RF TX interrupt keys the RF (the board's `rf` and `pa_arm` ops), once, held to the end. Until then, and
-   for `HRC7000_AIR_TX_LEAD_SLOTS` (2) boundaries after it, each boundary sends an idle slot and the queue waits (no
+   for `HRC7000_AIR_TX_LEAD_SLOTS` (2; a board may set more in its `board.mk`) boundaries after it, each boundary
+   sends an idle slot and the queue waits (no
    underrun counted): the carrier is up about 45 ms before it carries modulation, and a first chunk sent in that time
    was lost.
 3. Each slot boundary (the first of the timeslot or PHY_RDY interrupts in a slot; one more within 15 ms is the same

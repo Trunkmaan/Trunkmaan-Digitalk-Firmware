@@ -303,8 +303,11 @@ loaded over USB ([nxdn-codeplug.md](nxdn-codeplug.md) 3), and the mode is offere
 | Shown | "NXDN AES" as the mode name: the home screen, the Mode row, the tile's message. A stored channel shows it from the engine's cipher (`radio_nxdn_view_t.tx_cipher`) |
 
 The mode never sends in the clear. A channel or VFO in NXDN AES whose key is gone keeps the cipher, and the engine
-refuses PTT (5.1). Receive is as in NXDN: clear calls play, and AES calls play with the key of the VCALL's key ID in
-the channel's system. Copy to VFO keeps a plain channel's NXDN AES. A build without `CONFIG_NXDN_AES` brings a saved
+refuses PTT (5.1). Receive in NXDN AES: clear calls play, and AES calls play with the key of the VCALL's key ID in
+the channel's system. Only NXDN AES decrypts AES: in plain NXDN (or a scrambler channel) an AES call is held as by a
+radio without the key, whatever keys the radio holds (`nxdn_engine_cfg_t.tx_cipher`, the mode, in `rx_keys`). A
+change of mode takes effect at once, also during a call. So the mode alone shows whether the radio can listen, as a
+demonstration needs. Copy to VFO keeps a plain channel's NXDN AES. A build without `CONFIG_NXDN_AES` brings a saved
 NXDN AES VFO back in NXDN, which it can't encrypt.
 
 ## 7. The engine (`core/nxdn/nxdn_engine.c`)

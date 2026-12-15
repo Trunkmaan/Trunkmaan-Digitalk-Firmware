@@ -192,7 +192,8 @@ as well.
 
 NXDN AES encrypts NXDN voice calls with AES-256, as the NXDN standard defines it (NXDN TS 1-D). Unlike the scrambler,
 it gives strong privacy. It is a mode of its own: a channel or the VFO in **NXDN AES** encrypts every call it sends,
-and receives clear calls and AES calls it has the key for. The same legal limits apply as for the scrambler
+and receives clear calls and AES calls it has the key for. In plain NXDN the radio doesn't decrypt AES calls, even
+with the key. The same legal limits apply as for the scrambler
 ([Encryption on amateur frequencies](#encryption-on-amateur-frequencies)), and the Amateur firmware variant leaves
 NXDN AES out.
 

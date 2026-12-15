@@ -36,8 +36,12 @@
 #define HRC7000_AIR_TXQ		4	// transmit chunks, 120 ms (a power of two)
 #define HRC7000_AIR_EVQ		8	// events ISR -> task (a power of two)
 #define HRC7000_AIR_TX_LEAD_MS	60	// a chunk is taken about 5 ms before its slot is on air; one more slot of margin
-#define HRC7000_AIR_TX_LEAD_SLOTS 2	// idle slots after the RF TX interrupt before the first chunk: the radio's RF chain
-					// carries no modulation for about 45 ms after the carrier (modem-hrc7000.md 10.2)
+// Idle slots after the RF TX interrupt before the first chunk: the radio's RF chain carries no modulation for about
+// 45 ms after the carrier (modem-hrc7000.md 10.2). A board whose carrier settles later sets more with
+// -DHRC7000_AIR_TX_LEAD_SLOTS=n in its board.mk, measured on that board (its hardware page)
+#ifndef HRC7000_AIR_TX_LEAD_SLOTS
+#define HRC7000_AIR_TX_LEAD_SLOTS 2
+#endif
 #define HRC7000_AIR_TIME_US	2000	// t_us accuracy: interrupt latency; the receive delay through the chips is not measured
 #define HRC7000_AIR_RATE_HZ	8000u
 #define HRC7000_AIR_RX_LO_HZ	0u	// with the band-pass off (10.1: not measured)

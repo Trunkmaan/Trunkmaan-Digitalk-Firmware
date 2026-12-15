@@ -365,8 +365,8 @@ static void testAes(bool rate9600)
 	nxdn_engine_view_t view;
 	uint16_t first, bad, n;
 
-	tx.tx_cipher = NXDN_CIPHER_AES;
-	tx.tx_key_id = 9;
+	tx.tx_cipher = rx.tx_cipher = NXDN_CIPHER_AES;	// the receiver in NXDN AES too: only then is AES decrypted
+	tx.tx_key_id = rx.tx_key_id = 9;
 	tx.silence = rx.silence = valid_silence;
 	tx.system = rx.system = 2;
 	for (uint8_t k = 0; k < NXDN_AES_KEY_BYTES; k++)
@@ -407,6 +407,20 @@ static void testAes(bool rate9600)
 	      "%s: AES without the key is held", name);
 	nxdn_engine_end(&r[1].e);
 	aes_has[1] = true;
+
+	// The key, but the receiver in plain NXDN: held as without it, until NXDN AES is set (at once, mid-call)
+	rx.tx_cipher = NXDN_CIPHER_NONE;
+	begin(1, &rx, &aes_hooks);
+	r[0].enc_made = r[0].enc_taken = 0;
+	over(30, 0, 0);
+	nxdn_engine_view(&r[1].e, &view);
+	CHECK(r[1].starts == 0 && r[1].nvoice == 0 && view.rx.vcall.cipher == NXDN_CIPHER_AES,
+	      "%s: AES in plain NXDN is held, key or not", name);
+	rx.tx_cipher = NXDN_CIPHER_AES;
+	nxdn_engine_set(&r[1].e, &rx);
+	over(30, 0, 0);
+	CHECK(r[1].starts == 1 && r[1].nvoice > 0, "%s: NXDN AES set mid-call: played (voice %u)", name, r[1].nvoice);
+	nxdn_engine_end(&r[1].e);
 
 	// Late entry 1 s in: the voice starts with the first session whose seed it has, in order
 	begin(1, &rx, &aes_hooks);

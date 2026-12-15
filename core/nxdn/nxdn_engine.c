@@ -90,12 +90,14 @@ static uint64_t aes_seed(nxdn_engine_t *e)
 }
 #endif
 
-// The receive keys of the call's cipher and key ID
+// The receive keys of the call's cipher and key ID. AES only on an NXDN AES channel (tx_cipher, the mode): in plain
+// NXDN a radio holding the key hears the call as one without it, so the mode is the switch (nxdn.md 6.5)
 static void rx_keys(nxdn_engine_t *e, const nxdn_call_t *c)
 {
 	e->rx.scramble_key = key_for(e, c->vcall.cipher, c->vcall.key_id);
 #if CONFIG_NXDN_AES
-	bool aes = c->vcall.cipher == NXDN_CIPHER_AES && aes_for(e, c->vcall.key_id, &e->rx_aes);
+	bool aes = c->vcall.cipher == NXDN_CIPHER_AES && e->cfg.tx_cipher == NXDN_CIPHER_AES &&
+		   aes_for(e, c->vcall.key_id, &e->rx_aes);
 	nxdn_call_rx_aes_key(&e->rx, aes ? &e->rx_aes : NULL);
 	if (!aes)
 		wipe(&e->rx_aes, sizeof e->rx_aes);

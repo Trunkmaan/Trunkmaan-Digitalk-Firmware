@@ -461,6 +461,9 @@ NXDN AES key, which you load from a computer ([NXDN AES](04-programming.md#nxdn-
 - The VFO sends with the first key: the lowest key ID of the first system. A channel made from the VFO (**Channels**,
   **New channel from current settings**) starts with that key.
 - Home shows "NXDN AES" as the mode. A call you hear shows **ENC** when it was encrypted.
+- Only NXDN AES decrypts AES calls. In NXDN the radio doesn't play an encrypted call, even when it holds the key, so
+  you can show that a radio can't listen without changing its keys. Switching back to NXDN AES plays the call at once.
+  To hear such a call as noise instead, turn on **Play encrypted calls** ([Talk & listen](17-settings.md#talk--listen-key-3)).
 - If the channel's key has been removed, pressing **PTT** doesn't transmit. The radio never sends in the clear in
   NXDN AES.
 

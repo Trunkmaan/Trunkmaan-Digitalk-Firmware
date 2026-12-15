@@ -47,7 +47,7 @@ typedef struct {
 	uint16_t tx_dst;	// the group or unit we call
 	bool emergency;
 	bool tx_inhibit;
-	uint8_t tx_cipher;
+	uint8_t tx_cipher;	// the channel's mode: NXDN_CIPHER_AES also lets AES calls be decrypted on receive
 	uint8_t tx_key_id;
 #if CONFIG_NXDN_SCRAMBLER || CONFIG_NXDN_AES
 	uint8_t system;		// traffic-key system for this channel

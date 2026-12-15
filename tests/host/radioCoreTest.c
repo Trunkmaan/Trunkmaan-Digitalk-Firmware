@@ -10575,6 +10575,29 @@ static void test_nxdn_aes(void)
 	req(RREQ_MODE, RADIO_MODE_NXDN | RADIO_MODE_AES);
 	run(50);
 	CHECK(sm.view.ch.aes_ref != 0 && sm.view.nxdn.tx_cipher == RADIO_NXDN_CIPHER_AES && sm.view.nxdn.tx_key_id == 9);
+	// A far AES call with the key the radio holds: played in NXDN AES; in plain NXDN the same call is held, as by a
+	// radio without the key, so the mode alone shows whether the radio can listen
+	for (int plain = 0; plain < 2; plain++) {
+		req(RREQ_MODE, plain ? RADIO_MODE_NXDN : RADIO_MODE_NXDN | RADIO_MODE_AES);
+		run(50);
+		nfar_begin(true, 1, 2001, false, 1);
+		nxdn_engine_cfg_t far = nfar.cfg;
+		far.tx_cipher = NXDN_CIPHER_AES;
+		far.tx_key_id = 9;
+		far.system = 2;
+		nxdn_engine_set(&nfar, &far);
+		CHECK(nxdn_engine_tx_prepare(&nfar) && nxdn_engine_tx_go(&nfar));
+		nfar_tx = true;
+		run(1600);
+		CHECK((sm.view.nxdn.flags & (RADIO_NXDN_ENC | RADIO_NXDN_PLAYED)) ==
+		      (plain ? RADIO_NXDN_ENC : RADIO_NXDN_ENC | RADIO_NXDN_PLAYED));
+		nxdn_engine_tx_stop(&nfar);
+		run(500);
+		nfar_stop();
+	}
+	req(RREQ_MODE, RADIO_MODE_NXDN | RADIO_MODE_AES);
+	run(50);
+	CHECK(sm.view.ch.aes_ref != 0 && sm.view.nxdn.tx_cipher == RADIO_NXDN_CIPHER_AES);
 	req(RREQ_PTT, 1);
 	run(200);
 	CHECK(sm.view.state == RS_TX);
