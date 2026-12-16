@@ -109,6 +109,7 @@ static void call_start(nxdn_call_rx_t *c, const nxdn_rx_frame_t *f, bool late)
 	c->call.ran = f->sacch_errs >= 0 ? NXDN_SR_RAN(f->sacch[0]) : c->rx.ran;
 	c->call.rssi_dbm = f->rssi_dbm;
 	c->active = true;
+	c->rx.in_call = true;
 	c->stats.calls++;
 	if (c->sink->start)
 		c->sink->start(&c->call, c->ctx);
@@ -118,6 +119,7 @@ static void call_end(nxdn_call_rx_t *c)
 {
 	c->sf_parts = 0;
 	c->sf_next = -1;
+	c->rx.in_call = false;
 	if (!c->active)
 		return;
 	c->active = false;

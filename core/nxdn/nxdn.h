@@ -174,6 +174,7 @@ typedef struct {
 	uint8_t cur_sacch[NXDN_SACCH_BYTES];
 	int16_t last_lich;	// the frame before (-1 none)
 	uint8_t coasted;	// frames in a row placed without a LICH
+	bool in_call;		// the call layer has a call: the frame after its header may be placed without a LICH
 	nxdn_fec_work_t work;	// the decoders' memory (the call layer's too)
 	uint32_t ran_rejects;	// frames of another RAN dropped
 } nxdn_rx_t;

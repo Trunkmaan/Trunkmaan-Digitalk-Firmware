@@ -416,6 +416,16 @@ static void testCalls(void)
 	st = receive(&nxdn_air_mode, 7, call_at + NXDN_PREAMBLE_SYMS + 2 * NXDN_FRAME_SYMS, true);
 	CHECK(got.starts == 1 && got.call.late && got.voice == 4 && voice_in_order(28, 2), "late entry mid-superframe: %u voice",
 	      got.voice);
+	// A LICH lost right after the header (a carrier still settling): the frame is placed by counting, and the call
+	// keeps its header. Dropped, the lock went with it, the call ended, and the next frame started it again late
+	for (uint8_t k = 0; k < 8; k++)
+		tx_air[call_at + NXDN_PREAMBLE_SYMS + NXDN_FRAME_SYMS + NXDN_LICH_SYM + k] ^= 2;
+	st = receive(&nxdn_air_mode, 7, 0, true);
+	CHECK(got.starts == 1 && !got.call.late && got.ends == 1 && st.lich_fail == 1 && got.voice == 32 &&
+	      voice_in_order(0, 30), "LICH lost after the header: %u starts, late %u, %u voice, %u LICH fails", got.starts,
+	      got.call.late, got.voice, st.lich_fail);
+	for (uint8_t k = 0; k < 8; k++)
+		tx_air[call_at + NXDN_PREAMBLE_SYMS + NXDN_FRAME_SYMS + NXDN_LICH_SYM + k] ^= 2;
 	// A LICH lost in a fade: the frame is placed by counting, its voice still read
 	for (uint8_t k = 0; k < 8; k++)
 		tx_air[call_at + NXDN_PREAMBLE_SYMS + 3 * NXDN_FRAME_SYMS + NXDN_LICH_SYM + k] ^= 2;

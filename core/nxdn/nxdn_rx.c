@@ -43,8 +43,12 @@ static uint16_t rx_head(const air_frame_t *f, void *ctx)
 	int lich = nxdn_lich_get(f->hard, f->soft);
 	bool ok = lich_ok(f, lich);
 
-	// A frame whose LICH is lost in a fade, in a call's superframes: its voice is still worth trying
-	if (!ok && !(superframe(rx->last_lich) && rx->coasted < COAST_FRAMES))
+	// A frame whose LICH is lost in a fade, in a call's superframes or right after its header (the first
+	// superframe follows it): its voice is still worth trying, and a lost frame there would end the call, so it
+	// started again late and waited a superframe for its fields and an AES call's key stream. Not after the
+	// release (also a non-superframe frame), where the call is over: noise whose SACCH passed would start one
+	bool header = rx->in_call && rx->last_lich >= 0 && NXDN_LICH_USC(rx->last_lich) == NXDN_USC_SACCH_NS;
+	if (!ok && !((superframe(rx->last_lich) || header) && rx->coasted < COAST_FRAMES))
 		return 0;
 	rx->cur_errs = (int8_t)nxdn_sacch_get(f->hard, f->soft, &rx->work, rx->cur_sacch);
 	if (rx->cur_errs >= 0 && rx->ran != NXDN_RAN_ANY && NXDN_SR_RAN(rx->cur_sacch[0]) != rx->ran) {
@@ -160,5 +164,6 @@ void nxdn_rx_init(nxdn_rx_t *rx, uint8_t ran, void (*frame)(const nxdn_rx_frame_
 	rx->cur_errs = -1;
 	rx->last_lich = -1;
 	rx->coasted = 0;
+	rx->in_call = false;
 	rx->ran_rejects = 0;
 }

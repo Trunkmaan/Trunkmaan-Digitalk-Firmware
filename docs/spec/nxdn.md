@@ -110,6 +110,7 @@ A 10-symbol pattern turns up in noise and in payload, so the head hook decides w
 | LICH parity holds, RDCH, not UDCH, at most one LICH symbol inner | the frame is taken; the SACCH is decoded |
 | SACCH CRC holds and its RAN is not ours (unless ours is 0) | refused, counted (`ran_rejects`): another system on the channel |
 | LICH lost inside a call's superframes | up to two frames in a row are placed by the call's order |
+| LICH lost in the frames right after a call's header | the same: they are the first superframe's. A frame refused there took the lock with it, so the call ended and the next frame started it again late, a superframe later for its fields and an AES call's keystream. Not after the release, where the call is over |
 | Five frames without a sync (N7) | the signal is lost |
 
 The profile: 4-level, root raised cosine 0.2, the deviations of 1, `bw` 12.5 kHz (the narrowest a radio sets; 6.25
@@ -340,7 +341,7 @@ The radio core needs from a board: a provider (`board_t.air`) whose fit takes 24
 | Test | Covers |
 |---|---|
 | `tests/host/fecTest.c` (`test_conv`) | the Viterbi decoder: clean, punctured, soft against hard in noise |
-| `tests/host/nxdnTest.c` | the scrambler against its register, the syncs, the LICH and its parity, SACCH and FACCH1 round trips through errors and CRC checks, VCH places, the 7.2.1 FEC frames, messages; calls through the framer: clear, RAN squelch, RAN 0, late entry, a superframe VCALL that one superframe alone does not change, a RAN that one SACCH alone does not change, LICH coasting, symbol errors, a header sync with an error, encrypted, 9600 bit/s |
+| `tests/host/nxdnTest.c` | the scrambler against its register, the syncs, the LICH and its parity, SACCH and FACCH1 round trips through errors and CRC checks, VCH places, the 7.2.1 FEC frames, messages; calls through the framer: clear, RAN squelch, RAN 0, late entry, a superframe VCALL that one superframe alone does not change, a RAN that one SACCH alone does not change, LICH coasting (inside the superframes and right after the header), symbol errors, a header sync with an error, encrypted, 9600 bit/s |
 | `tests/host/nxdnAesTest.c` | AES-256 (5.1) against TS 1-D v1.3: the IV generator (7.2.3), the EHR voice vector over two superframes (7.2.1.3), the data vector's keystream (7.2.2.3), FEC correction, invalid positions |
 | `tests/host/nxdnScrambleTest.c` | the complete TS 1-D v1.3 scramble vectors for EHR voice (7.2.1.1) and UDCH user data (7.2.2.1), plus FEC correction and invalid inputs |
 | `tests/host/nxdnEngineTest.c` | two engines on made-up providers at both rates: a call heard with its fields and voice in order, an encoder stall covered by silence, no underruns, late entry, group and individual squelch, a squelch change mid-call, an abort, another RAN, RAN 0, an encrypted call; AES calls (5.1): decrypted across eight sessions, another key gives other frames, no key holds the call, late entry from the next session, PTT refused without a key or seed; a call through a modeled discriminator tap and the soft modem at 2400 symbols/s, eight calls per noise level |
