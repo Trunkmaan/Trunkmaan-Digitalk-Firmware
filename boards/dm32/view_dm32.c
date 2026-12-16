@@ -14,7 +14,8 @@ bool dm32_view_line(uint8_t i, char *buf, uint8_t len)
 		dl_fmt(buf, len, "amp_users=0x%02x", (unsigned)dm32_amp_users());
 		return true;
 	default:
-		return false;
+		// The shared PTT gate's log (issue #1764): board.ptt_gate, then board.ptt_log0, ptt_log1, ...
+		return dm32_input_ptt_log_line((uint8_t)(i - 1u), buf, len);
 	}
 }
 
