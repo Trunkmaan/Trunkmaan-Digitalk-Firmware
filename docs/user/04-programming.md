@@ -197,8 +197,18 @@ with the key. The same legal limits apply as for the scrambler
 ([Encryption on amateur frequencies](#encryption-on-amateur-frequencies)), and the Amateur firmware variant leaves
 NXDN AES out.
 
-The Codeplug Editor has no AES keys for NXDN, so you load them into the radio over USB with the debug tool, and you
-choose NXDN AES on the radio:
+You can enter NXDN AES keys in the Codeplug Editor or load them over USB with the debug tool.
+
+In the Codeplug Editor:
+
+1. Open the **Systems** tab and edit the NXDN Conventional system, or add one.
+2. Under **Traffic keys**, select **Add key**, set **Type** to **AES-256**, enter a key ID from 0 to 63, and select
+   **Generate** for a new key or type the key as 64 hexadecimal digits.
+3. On each channel that should transmit encrypted, choose the system and pick the key in **Transmit key**. The list
+   shows each key's type, such as **0 (AES-256)**.
+4. Write the codeplug to the radio.
+
+Over USB:
 
 1. Connect the radio to the computer with its USB cable and turn it on.
 2. Load a key with `python3 tools/rfoundry_debug.py nxdn key load ID`, where ID is a key ID from 0 to 63. The tool
@@ -210,12 +220,13 @@ choose NXDN AES on the radio:
 4. On the radio, select NXDN AES in a channel's **Mode** row or the VFO's mode tile
    ([NXDN AES on the radio](07-channels-zones-vfo.md#nxdn-aes)).
 
+The editor shows keys loaded over USB once it has read the radio. Read the radio right before you change and write
+the codeplug, because writing a codeplug saved earlier replaces the keys in the radio with the ones in that copy.
+
 Radios that talk to each other need the same key under the same key ID. Keep a copy of each key somewhere safe,
 because the radio never gives a key back.
 
-The Codeplug Editor shows an NXDN AES channel's **Transmit key** as **Clear**. Leave it that way: choosing a scrambler
-key there replaces AES, and the channel then transmits scrambled instead of encrypted. Writing a codeplug from the
-editor keeps the AES keys loaded over USB.
+Deleting an NXDN system in the editor also deletes its keys, AES keys included.
 
 #### Encryption on amateur frequencies
 

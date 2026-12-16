@@ -97,15 +97,17 @@ NXDN Conventional has no fallback channel. Each key uses the generic traffic-key
 little-endian seed from 1 to 32767. An AES key has algorithm 3 and 32 octets, the AES-256 key as TS 1-D uses it
 ([nxdn.md](nxdn.md) 5.1); a record of another length is no key. Key IDs are unique within a system.
 
-The Codeplug Editor has no AES key entry and keeps the records as they are, so AES keys are loaded over USB with the debug link
-(`rfoundry_debug.py nxdn key load`, [debuglink.md](debuglink.md) 3.27). It adds an NXDN system when there is none
-and replaces a key of the same ID. The debug link lists keys by system, cipher and ID and never reads a key back. On receive the radio looks up the key in the assigned
-system using the cipher and key ID from the VCALL. Transmit uses the channel's
-configured key and puts its cipher and ID in the VCALL. A listen-only system still supplies receive keys.
+The Codeplug Editor lists both kinds in the system's key table, each with its type (scrambler or AES-256) and its
+seed or key, with a Generate button for a new AES key. A record of another cipher or length is kept as it is. The
+debug link loads an AES key over USB as well (`rfoundry_debug.py nxdn key load`, [debuglink.md](debuglink.md) 3.27).
+It adds an NXDN system when there is none and replaces a key of the same ID. The debug link lists keys by system,
+cipher and ID and never reads a key back. On receive the radio looks up the key in the assigned system using the
+cipher and key ID from the VCALL. Transmit uses the channel's configured key and puts its cipher and ID in the VCALL.
+A listen-only system still supplies receive keys.
 
-The Codeplug Editor shows an NXDN AES channel's transmit key as clear, because it has no AES cipher. Picking a scrambler
-key there writes cipher 1 over cipher 3, so the channel transmits scrambled, not AES. Saving the channel in the editor
-without touching the key keeps bytes 3 and 4 as stored.
+A channel's transmit key in the editor writes the key's own cipher into bytes 3 and 4: 1 for a scrambler key, 3 for
+an AES key. A key whose type changed in the system after the channel picked it is an error until the channel picks
+it again. Deleting a system in the editor deletes its keys, AES keys included.
 
 ## 4. Sharing
 

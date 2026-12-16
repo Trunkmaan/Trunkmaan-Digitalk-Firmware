@@ -22,7 +22,7 @@ State:
 | Channel editor on the radio | written, host tested: RAN, rate, group, unit ID ([ui.md](ui.md) 2.1) |
 | On air | transmit checked off air on a radio at both rates (`test_nxdn_tx_off_air`); receive checked at both rates with a bench transmitter, speech frames through the vocoder included (`test_nxdn_rx_from_bench`, `test_nxdn_rx_speech`); the sound at the speaker checked by ear on the HR_C6000 radios, where it goes through the prompt FIFO ([gotchas.md](gotchas.md) 1.14) |
 | NXDN Scrambler, 4800 and 9600 EHR | implemented and host tested; [checked on air](../feature-matrix.md) against another radio running RadioFoundry and a commercial portable |
-| AES-256 voice, 4800 and 9600 EHR (5.1) | the keystream (`core/nxdn/nxdn_aes.c`, `CONFIG_NXDN_AES`) checked against TS 1-D's test vectors; calls sent and heard by the call layer and engine; keys loaded over USB; NXDN AES as a mode in the channel editor and the VFO (6.5). Host tested; not yet checked on air |
+| AES-256 voice, 4800 and 9600 EHR (5.1) | the keystream (`core/nxdn/nxdn_aes.c`, `CONFIG_NXDN_AES`) checked against TS 1-D's test vectors; calls sent and heard by the call layer and engine; keys entered in the Codeplug Editor or loaded over USB; NXDN AES as a mode in the channel editor and the VFO (6.5). Host tested; not yet checked on air |
 | 9600 bit/s full-rate voice (EFR), data, trunking, DES | not written (10). Unsupported encrypted calls are recognized and not played |
 
 ## 1. On air

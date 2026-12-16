@@ -236,10 +236,18 @@ function trafficFields({ t, h, button }, system, traffic) {
 			draw();
 		}, { quiet: true }));
 	};
+	// A column applies to the rows its when names (the module's: a key type's own value); a select's choice can change
+	// that, so it redraws the table
+	const applies = (col, row) => !col.when || col.when(row);
+	const plainCell = (col, row) => {
+		const el = cell(h, t, col, row, false);
+		if (col.type === "select") el.addEventListener("change", () => draw());
+		return el;
+	};
 	const draw = () => {
 		add.disabled = rows.length >= traffic.max;
 		tbody.replaceChildren(...rows.map((row, i) => h("tr", {},
-			...traffic.columns.map((col) => h("td", {}, col.secret ? secretCell(col, row) : cell(h, t, col, row, false))),
+			...traffic.columns.map((col) => h("td", {}, !applies(col, row) ? "" : col.secret ? secretCell(col, row) : plainCell(col, row))),
 			h("td", {}, button(t("editor.modes.remove_row"), () => {
 				rows.splice(i, 1);
 				draw();
@@ -264,6 +272,11 @@ function trafficFields({ t, h, button }, system, traffic) {
 			for (const row of rows) {
 				const key = { slot: row.slot, flags: row.flags };
 				for (const col of traffic.columns) {
+					if (!applies(col, row)) continue;
+					if (col.type === "select") {
+						key[col.key] = row[col.key] ?? col.default;
+						continue;
+					}
 					const raw = row._text?.[col.key] ?? formatSpec(col, row[col.key], t);
 					const result = raw.trim() ? parseSpec(col, raw, t) : { error: blank(col) };
 					if (result.error) errors.push(`${label(t, col.label)}: ${result.error}`);

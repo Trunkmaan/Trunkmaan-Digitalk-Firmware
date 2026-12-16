@@ -326,7 +326,7 @@ export function channelForm(m, t, { features = null } = {}) {
 		if (mod.txKeyOptions) kindFields.push(sel(`k${k.id}.txKeyId`, "editor.nxdn.tx_key", (r) => {
 			const ids = mod.txKeyOptions(r);
 			const current = r.params?.txKeyId;
-			return [[null, t("editor.nxdn.tx_clear")], ...ids.map((id) => [id, String(id)]),
+			return [[null, t("editor.nxdn.tx_clear")], ...ids.map((id) => [id, mod.txKeyLabel ? mod.txKeyLabel(r, id, t) : String(id)]),
 				...(current != null && !ids.includes(current) ? [[current, t("editor.missing", { n: current })]] : [])];
 		}, {
 			dynamicOptions: true, show: on,
@@ -334,8 +334,10 @@ export function channelForm(m, t, { features = null } = {}) {
 			set: (r, id) => {
 				if (!on(r)) return;
 				const params = { ...r.params };
+				// the key's own parameters (its cipher, an optional param) follow the key picked
+				for (const k of mod.optionalParams ?? []) delete params[k];
 				if (id == null) delete params.txKeyId;
-				else params.txKeyId = id;
+				else Object.assign(params, { txKeyId: id }, mod.txKeyParams?.(r, id));
 				r.params = params;
 			},
 			help: t("editor.nxdn.tx_key_help"),

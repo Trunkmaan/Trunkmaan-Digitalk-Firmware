@@ -252,3 +252,34 @@ test("system form: a blocked system saves as listen only, its transmit values ke
 	assert.equal(back.entries.find((e) => e.cls === 0).txHz, 806012500, "the stored TX frequency, not the text that didn't parse");
 	assert.equal(back.entries.find((e) => e.cls === 2).txOffsetHz, -45000000);
 });
+
+test("system form: an NXDN key's type picks its value, a seed or an AES-256 key, and Generate fills the AES key", () => {
+	const m = empty();
+	const s = newSystem(m, 4, "Secure");
+	s.trafficKeys = [{ id: 41, cipher: 1, seed: 1234 }];
+	m.systems.push(s);
+	numberAll(m);
+	const form = openSystem(m, s);
+	assert.ok(form.heads().includes("editor.nxdn.cipher"), "a Type column");
+	const named = (name) => all(form.dlg, (e) => e.getAttribute("aria-label") === name);
+	assert.equal(named("editor.nxdn.aes_key").length, 0, "no AES key cell on a scrambler key");
+
+	form.dlg.find((e) => e.tagName === "BUTTON" && e.textContent === `+ ${t("editor.nxdn.add_key")}`).click();
+	// the stored key's seed shows only as set: the new row's is the one input
+	assert.equal(named("editor.nxdn.seed").length, 1, "a new key is a scrambler key, with a seed");
+	const type = named("editor.nxdn.cipher").at(-1);
+	type.selectedIndex = 1;
+	type.dispatch("change");
+	assert.equal(named("editor.nxdn.seed").length, 0, "made AES, it has no seed");
+	assert.equal(named("editor.nxdn.aes_key").length, 1, "and has a key");
+	all(form.dlg, (e) => e.tagName === "BUTTON" && e.textContent === t("editor.aes.generate")).at(-1).click();
+	const id = named("editor.nxdn.key_id").at(-1);
+	id.value = "0";
+	id.dispatch("input");
+	form.save();
+	assert.equal(form.dlg.open, false, "saved");
+	const aes = s.trafficKeys.find((k) => k.id === 0);
+	assert.equal(aes.cipher, 3);
+	assert.match(aes.key, /^[0-9A-F]{64}$/);
+	assert.deepEqual(decode(encode(m)).systems[0].trafficKeys.map(({ id, cipher }) => [id, cipher]).sort(), [[0, 3], [41, 1]]);
+});

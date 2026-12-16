@@ -17,6 +17,7 @@ import { nameCheck } from "../static/js/codeplug/modebytes.js";
 import { decodeConv, encodeConv, decodeUnit, decodeTsys, p25System, NAC_ANY } from "../static/js/codeplug/mode_p25.js";
 import { t3System, OPTS as T3_OPTS } from "../static/js/codeplug/mode_t3.js";
 import { aesSystem, randomAesKey } from "../static/js/codeplug/mode_aes.js";
+import { AES as NXDN_AES } from "../static/js/codeplug/mode_nxdn.js";
 
 const VECTORS = new URL("../../tests/vectors/channel-modes.txt", import.meta.url);
 const bytes = (s) => (s === "-" ? null : Uint8Array.from(s.match(/../g) ?? [], (x) => parseInt(x, 16)));
@@ -624,6 +625,56 @@ test("NXDN: traffic keys round-trip, resolve per system, and preserve opaque rec
 	assert.equal(first.system, null);
 	assert.ok(has(validate(decoded), "nxdn_missing_tx_key", first));
 	assert.equal(countSecrets(encode(decoded).bytes), 0);
+});
+
+test("NXDN: AES-256 keys share the system's key table, and a channel sends with its key's cipher", () => {
+	const { m, a } = nxdnSample();
+	const system = newSystem(m, 4, "Secure");
+	system.trafficKeys = [{ id: 41, seed: 1234 }, { id: 0, cipher: NXDN_AES, key: "F3".repeat(32) }];
+	m.systems.push(system);
+	numberAll(m);
+	a.system = system;
+	const form = channelForm(m, (key, p) => (p ? `${key} ${p.id}` : key));
+	const txKey = form.find((field) => field.key === "k4.txKeyId");
+	assert.deepEqual(txKey.options(a).map(([, l]) => l), ["editor.nxdn.tx_clear", "editor.nxdn.key_aes 0", "editor.nxdn.key_scrambler 41"]);
+	txKey.set(a, 0);
+	assert.equal(a.params.txAes, true);
+	assert.ok(!has(validate(m), "nxdn_tx_key_cipher", a));
+	const img = encode(m);
+	// the record rfoundry_debug.py nxdn key load writes: system, cipher 3, key ID (u16), flags, the 32 key bytes
+	const traffic = area(img).filter((e) => e.key >= MODE_KEY.traffic && e.key < MODE_KEY.traffic + 0x400).map((e) => hexOf(e.value));
+	assert.ok(traffic.includes("0003000000" + "F3".repeat(32)), traffic.join(" "));
+	assert.ok(traffic.includes("0001290000D204"), traffic.join(" "));
+	assert.equal(hexOf(decodeTag(getValue(area(img), MODE_KEY.tag + a.number - 1)).params.subarray(3, 5)), "0300");
+	assert.equal(countSecrets(img.bytes), 2);
+
+	const decoded = decode(img);
+	const ch = decoded.channels.find((c) => c.name === a.name);
+	assert.equal(ch.params.txKeyId, 0);
+	assert.equal(ch.params.txAes, true);
+	assert.deepEqual(ch.system.trafficKeys.map(({ id, cipher }) => [id, cipher]).sort(), [[0, NXDN_AES], [41, 1]]);
+	assert.deepEqual(encode(decoded).bytes, img.bytes);
+
+	// the scrambler key: cipher 1 in the tag, and txAes gone
+	const form2 = channelForm(decoded, (key, p) => (p ? `${key} ${p.id}` : key));
+	form2.find((field) => field.key === "k4.txKeyId").set(ch, 41);
+	assert.equal(ch.params.txAes, undefined);
+	const img2 = encode(decoded);
+	assert.equal(hexOf(decodeTag(getValue(area(img2), MODE_KEY.tag + ch.number - 1)).params.subarray(3, 5)), "0129");
+
+	// a key that changed type under a channel still set for the old one is an error until the key is picked again
+	form2.find((field) => field.key === "k4.txKeyId").set(ch, 0);
+	const k0 = ch.system.trafficKeys.find((k) => k.id === 0);
+	Object.assign(k0, { cipher: 1, seed: 7 });
+	delete k0.key;
+	assert.ok(has(validate(decoded), "nxdn_tx_key_cipher", ch));
+
+	// deleted from the table: the AES record goes
+	ch.system.trafficKeys = ch.system.trafficKeys.filter((k) => k.id !== 0);
+	delete ch.params.txKeyId;
+	delete ch.params.txAes;
+	const left = area(encode(decoded)).filter((e) => e.key >= MODE_KEY.traffic && e.key < MODE_KEY.traffic + 0x400);
+	assert.deepEqual(left.map((e) => hexOf(e.value)), ["0001290000D204"]);
 });
 
 // --- Encrypted TX on amateur frequencies (docs/user/04-programming.md) ---
