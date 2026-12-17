@@ -126,6 +126,10 @@ HRCAIR  := $(ROOT)/drivers/modem/hrc_common/hrc6000_air.c $(ROOT)/drivers/modem/
 TESTS   += hrc6000AirTest
 hrc6000AirTest: hrc6000AirTest.c fuzz.h $(HRCAIR) $(ROOT)/drivers/modem/hrc_common/hrc6000_air.h $(ROOT)/hal/hal_air.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -o $@ hrc6000AirTest.c $(HRCAIR)
+# ... with a board's longer transmit lead (HRC6000_AIR_TX_LEAD_SLOTS in its board.mk)
+TESTS   += hrc6000AirTestLead
+hrc6000AirTestLead: hrc6000AirTest.c fuzz.h $(HRCAIR) $(ROOT)/drivers/modem/hrc_common/hrc6000_air.h $(ROOT)/hal/hal_air.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -DHRC6000_AIR_TX_LEAD_SLOTS=4 -o $@ hrc6000AirTest.c $(HRCAIR)
 
 # The P25 engine and the air interface session under it: two radios on made-up providers
 TESTS   += p25EngineTest
@@ -301,6 +305,7 @@ run: $(TESTS)
 	./p25TrunkTest
 	./p25VoiceTest
 	./hrc6000AirTest
+	./hrc6000AirTestLead
 	./radioKeysTest
 	./zoneShareTest
 	./zoneShareModesTest

@@ -568,6 +568,16 @@ static void tx_slot(hrc6000_air_t *a, uint32_t t)
 		w(a, R_SLOT_CTL, CTL_TX);
 		return;
 	}
+	if (a->tx == HRC6000_AIR_START && a->lead > 0) {
+		// More idle under the carrier before the first chunk (HRC6000_AIR_TX_LEAD_SLOTS): the queue waits, no underrun
+		write_half(a, addr, NULL);
+		w(a, R_SLOT_CTL, CTL_TX);
+		a->lead--;
+		if (!a->pa) {
+			key(a);
+		}
+		return;
+	}
 	if (txq_count(a) > 0) {
 		air_tx_chunk_t *c = &a->buf->txq[a->txq_tail % HRC6000_AIR_TXQ];
 		bool last = (c->flags & AIR_TX_LAST) != 0;
@@ -1046,6 +1056,7 @@ bool hrc6000_air_tx_begin(hrc6000_air_t *a)
 		(void)hrc_write_burst(a->dev, HRC_PAGE_DATA, TX_HALF0, half, sizeof(half));
 		(void)hrc_write_burst(a->dev, HRC_PAGE_DATA, TX_HALF1, half, sizeof(half));
 		a->tx_n = 0;
+		a->lead = HRC6000_AIR_TX_LEAD_SLOTS > 1 ? (uint8_t)(HRC6000_AIR_TX_LEAD_SLOTS - 1) : 0u;
 		a->t_begin = now(a);
 		a->rearm_hold = false;
 		a->underrun = false;

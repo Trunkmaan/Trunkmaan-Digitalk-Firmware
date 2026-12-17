@@ -45,6 +45,12 @@
 #define HRC6000_AIR_EVQ		8	// events ISR -> task (power of two)
 #define HRC6000_AIR_TXQ		4	// transmit chunks, 120 ms (power of two)
 #define HRC6000_AIR_TX_LEAD_MS	60	// a chunk is taken a slot before it is on air; one more slot of margin
+// Idle slots on air after the PA is keyed, before the first chunk: the carrier settles in them. A board whose receivers
+// lose the first frames of its transmissions sets more with -DHRC6000_AIR_TX_LEAD_SLOTS=n in its board.mk, measured on
+// that board (its hardware page)
+#ifndef HRC6000_AIR_TX_LEAD_SLOTS
+#define HRC6000_AIR_TX_LEAD_SLOTS 1
+#endif
 #define HRC6000_AIR_TIME_US	3000	// t_us accuracy: the receive delay through the chip is not measured
 #define HRC6000_AIR_SYNC_AT	66	// where a detected sync sits in a record in air order
 #define HRC6000_AIR_COPY_HALF	256	// samples per FM receive RAM half: 32 ms at 8 kHz
@@ -167,6 +173,7 @@ typedef struct hrc6000_air {
 	// Transmit
 	volatile uint8_t tx;	// HRC6000_AIR_RX / START / RUN / LAST / TAIL
 	uint8_t tail;		// idle slots set up after the last chunk
+	uint8_t lead;		// idle slots still to set up under the PA before the first chunk (past the first)
 	bool rx_paused;		// the chip left DMR under the session (suspend): no receive until rx_restart
 	volatile uint8_t txq_head, txq_tail;
 	bool stalled;		// the next tx_stop is a stall's: its TX_DONE says the path failed

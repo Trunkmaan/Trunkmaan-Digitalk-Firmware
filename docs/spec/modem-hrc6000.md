@@ -1012,6 +1012,9 @@ receive set-up's slot clock runs on; about 28.7 ms after a stop with 0x40 = 0x03
   keyed in slot 1 sent that as a bare carrier, and the step onto the channel fell under the first chunk's symbols
   (a C4FM receiver then lost the first unit). So interrupt 1 sets slot 2 up with idle, the PA is keyed at interrupt
   2 as that slot starts, and the first chunk goes out in slot 3. The PA is held for the whole transmission.
+- A board can keep the carrier on idle longer before the first chunk: `HRC6000_AIR_TX_LEAD_SLOTS` in its `board.mk`
+  (1 by default, the slot 2 above) is the number of idle slots under the PA. The queue waits through them, with no
+  underrun. A board sets more where receivers lose the first frames while its carrier settles (its hardware page).
 - In this mode the RF TX interrupt comes once per key-up, anywhere in the slot. It keys nothing before slot 2
   starts; after that it only tries again a key the board could not do.
 - A slot boundary to that slot on air: 2.2 ms. `AIR_EV_TX_STARTED` gives the first chunk's first symbol by that.

@@ -1446,14 +1446,46 @@ static void test_fuzz(void)
 	CHECK(!AIR->pa);
 }
 
+// The lead a board sets (HRC6000_AIR_TX_LEAD_SLOTS): that many idle slots on air under the PA before the first chunk,
+// keyed once, the queue untouched and no underrun until then; the start event in the first chunk's slot
+static void test_lead(void)
+{
+	air_profile_t p;
+	open_p25(&p);
+	air_tx_chunk_t c1 = chunk(0x11, 144, 0), c2 = chunk(0x22, 144, 0);
+	int rf0 = rf_on;
+	CHECK(hrc6000_air_tx_queue(AIR, &c1) && hrc6000_air_tx_queue(AIR, &c2) && hrc6000_air_tx_begin(AIR));
+	got.n_started = got.n_space = got.n_underrun = 0;
+	AIR->st.tx_underruns = 0;
+	tick();	// 1: slot 2 idle, no key yet
+	CHECK(rf_on == rf0 && half_is(half_of_slot(1), 0x5F));
+	for (uint32_t n = 2; n <= HRC6000_AIR_TX_LEAD_SLOTS; n++) {
+		tick();	// slot n starts on air idle (keyed at the first), slot n + 1 set up idle
+		CHECK(rf_on == rf0 + 1 && half_is(half_of_slot(n), 0x5F));
+		CHECK(got.n_started == 0 && got.n_space == 0 && hrc6000_air_tx_space(AIR) == HRC6000_AIR_TXQ - 2);
+	}
+	tick();	// the last idle slot starts: chunk 1 for the slot after it
+	CHECK(rf_on == rf0 + 1 && half_is(half_of_slot(HRC6000_AIR_TX_LEAD_SLOTS + 1u), 0x11));
+	CHECK(got.n_started == 1 && got.t_started == t_us + 30000 + 2200 + 104 && got.n_space == 1);
+	CHECK(got.n_underrun == 0 && AIR->st.tx_underruns == 0);
+	hrc6000_air_close(AIR, true);
+}
+
 int main(void)
 {
 	_Static_assert(sizeof(air_mem_t) <= sizeof(eng.evq), "the session fits the engine's event queue");
+#if HRC6000_AIR_TX_LEAD_SLOTS > 1
+	// A board's longer lead: the rest of the tests count the driver's own one idle slot
+	test_lead();
+	printf("hrc6000AirTest (lead %u): %d checks, %d failures\n", (unsigned)HRC6000_AIR_TX_LEAD_SLOTS, checks, failures);
+	return failures != 0;
+#endif
 	test_fit();
 	test_golden();
 	test_receive();
 	test_reassembly();
 	test_transmit();
+	test_lead();
 	test_abort_stall_suspend();
 	test_open_close();
 	test_copy();
