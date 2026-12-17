@@ -12,10 +12,44 @@
 
 #define COAST_FRAMES	2	// superframe frames in a row placed by the call's order when their LICH can't be read
 #define LICH_INNER_MAX	1	// LICH symbols are all outer (figure 4.5-7): more inner ones than this is not a LICH
+#define LICH_SPAN_MIN	(AIR_SOFT_OUTER / 2)	// the LICH's outer levels closer to its center than this: no LICH
 
 static bool superframe(int16_t lich)
 {
 	return lich >= 0 && (NXDN_LICH_USC(lich) == NXDN_USC_SACCH_SF || NXDN_LICH_USC(lich) == NXDN_USC_SACCH_SF_IDLE);
+}
+
+// LICH symbols near the inner levels, measured against the LICH's own outer levels: the mean of its positive symbols
+// and of its negative ones give their center and spread. A call's first frame can come while the receiver's offset
+// and level still settle from the carrier's start, all eight symbols shifted or scaled alike; against fixed levels
+// a good header failed and the call started late. A spread under LICH_SPAN_MIN is no LICH; with one sign only the
+// symbols are measured against the nominal levels
+static uint8_t lich_inner(const int8_t *s)
+{
+	int32_t sum_p = 0, sum_n = 0, center = 0, span = AIR_SOFT_OUTER;
+	uint8_t n_p = 0, n_n = 0, inner = 0;
+
+	for (uint8_t i = 0; i < 8; i++) {
+		if (s[i] >= 0) {
+			sum_p += s[i];
+			n_p++;
+		} else {
+			sum_n += s[i];
+			n_n++;
+		}
+	}
+	if (n_p && n_n) {
+		center = (sum_p / n_p + sum_n / n_n) / 2;
+		span = (sum_p / n_p - sum_n / n_n) / 2;
+		if (span < LICH_SPAN_MIN)
+			return 8;
+	}
+	for (uint8_t i = 0; i < 8; i++) {
+		int32_t d = s[i] - center;
+
+		inner += (d < 0 ? -d : d) < 2 * span / 3;
+	}
+	return inner;
 }
 
 // A conventional voice channel's frame: RDCH, SACCH (not UDCH)
@@ -25,15 +59,10 @@ static bool lich_ok(const air_frame_t *f, int lich)
 
 	if (lich < 0 || NXDN_LICH_RF(lich) != NXDN_RF_RDCH || NXDN_LICH_USC(lich) == NXDN_USC_UDCH)
 		return false;
-	for (uint8_t i = 0; i < 8; i++) {
-		if (f->soft) {
-			int8_t v = f->soft[NXDN_LICH_SYM + i];
-
-			inner += (v < 0 ? -v : v) < 2 * AIR_SOFT_OUTER / 3;
-		} else {
-			inner += !(air_sym_get(f->hard, (uint16_t)(NXDN_LICH_SYM + i)) & 1);
-		}
-	}
+	if (f->soft)
+		return lich_inner(&f->soft[NXDN_LICH_SYM]) <= LICH_INNER_MAX;
+	for (uint8_t i = 0; i < 8; i++)
+		inner += !(air_sym_get(f->hard, (uint16_t)(NXDN_LICH_SYM + i)) & 1);
 	return inner <= LICH_INNER_MAX;
 }
 

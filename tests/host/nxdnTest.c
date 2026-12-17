@@ -281,6 +281,10 @@ static void noise_syms(uint16_t n)
 
 // tx_air[from..] into a receiver in 48-symbol chunks; the call layer's stats back
 static bool play_encrypted;	// the next receive's nxdn_call_rx_t.play_encrypted
+// Soft values of tx_air[soft_from, soft_to) as a receiver still settling gives them: scaled by soft_pct, then soft_off
+// added (the hard symbols stay right)
+static uint32_t soft_from, soft_to;
+static int soft_off, soft_pct = 100;
 
 static nxdn_call_stats_t receive(const air_mode_t *mode, uint8_t ran, uint32_t from, bool soft)
 {
@@ -301,7 +305,11 @@ static nxdn_call_stats_t receive(const air_mode_t *mode, uint8_t ran, uint32_t f
 
 		for (uint16_t i = 0; i < n; i++) {
 			air_sym_put(hard, i, tx_air[at + i]);
-			sv[i] = (int8_t)(air_sym_level(tx_air[at + i]) * 32);
+			int v = air_sym_level(tx_air[at + i]) * 32;
+
+			if (at + i >= soft_from && at + i < soft_to)
+				v = v * soft_pct / 100 + soft_off;
+			sv[i] = (int8_t)(v > 127 ? 127 : v < -127 ? -127 : v);
 		}
 		air_framer_rx(&fr, &ch);
 	}
@@ -426,6 +434,34 @@ static void testCalls(void)
 	      got.call.late, got.voice, st.lich_fail);
 	for (uint8_t k = 0; k < 8; k++)
 		tx_air[call_at + NXDN_PREAMBLE_SYMS + NXDN_FRAME_SYMS + NXDN_LICH_SYM + k] ^= 2;
+	// The header's LICH read while the receiver's offset and level still settle from the carrier's start: its symbols
+	// are right but all shifted or scaled alike, so the check measures them against their own levels. Against fixed
+	// levels the header was dropped and the call started late. Symbols near inner levels of their own, or a spread too
+	// small for a LICH, still fail
+	{
+		static const struct { int off, pct; bool header; const char *what; } dist[] = {
+			{ 40, 100, true, "offset +40" }, { -40, 100, true, "offset -40" }, { 0, 55, true, "level 55%" },
+			{ 20, 60, true, "level 60%, offset +20" }, { 0, 40, false, "level 40%" },
+		};
+
+		soft_from = call_at + NXDN_PREAMBLE_SYMS + NXDN_LICH_SYM;
+		soft_to = soft_from + 8;
+		for (uint8_t i = 0; i < sizeof dist / sizeof dist[0]; i++) {
+			soft_off = dist[i].off;
+			soft_pct = dist[i].pct;
+			st = receive(&nxdn_air_mode, 7, 0, true);
+			CHECK(got.starts == 1 && got.call.late == !dist[i].header && got.ends == 1, "header LICH at %s: %u starts, "
+			      "late %u", dist[i].what, got.starts, got.call.late);
+		}
+		// Two of the eight at an inner level, right sign: not a LICH whatever its levels
+		soft_off = 0;
+		soft_pct = 33;
+		soft_to = soft_from + 2;
+		st = receive(&nxdn_air_mode, 7, 0, true);
+		CHECK(got.starts == 1 && got.call.late, "header LICH with two inner symbols: late %u", got.call.late);
+		soft_from = soft_to = 0;
+		soft_pct = 100;
+	}
 	// A LICH lost in a fade: the frame is placed by counting, its voice still read
 	for (uint8_t k = 0; k < 8; k++)
 		tx_air[call_at + NXDN_PREAMBLE_SYMS + 3 * NXDN_FRAME_SYMS + NXDN_LICH_SYM + k] ^= 2;
