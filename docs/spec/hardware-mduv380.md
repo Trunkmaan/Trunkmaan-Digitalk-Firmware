@@ -162,17 +162,22 @@ too): the images set PC7 and PC8 to AF3 (inferred, not seen run).
 
 ### 3.3 Air transmit lead
 
-An air mode's transmission (P25, NXDN) keeps the carrier on idle for four slots (120 ms) before the first frame,
-not the HR_C6000 driver's one (`HRC6000_AIR_TX_LEAD_SLOTS` in `board.mk`, [modem-hrc6000.md](modem-hrc6000.md) 10.3).
-With one, the first 200-300 ms of a call reached receivers weak: in a 90 s capture of NXDN AES calls from a Plus 10 W
-(the receive tap of another one, replayed through the soft modem), the header and the next one or two frames had bit
-errors or failed SACCH while later frames were clean, and several calls began with an offset of up to about 1.7 times
-the signal's spread that died away over about 250 ms. A receiver of another make lost the header of a call's
-first transmission after a pause. A lost header costs an AES call its first session (the header carries its IV), so
-its audio starts late. (measured, 2026-12-16, 4800 bit/s at close range)
+An air mode's transmission (P25, NXDN) keeps the HR_C6000 driver's one idle slot (30 ms) under the carrier before
+the first frame. `HRC6000_AIR_TX_LEAD_SLOTS` ([modem-hrc6000.md](modem-hrc6000.md) 10.3) can set more; on this radio
+more made NXDN reception worse, so `board.mk` leaves it at one.
 
-Four slots is a first value, not yet measured on this radio.
+A trial with four slots (120 ms), measured on 90 s captures of one Plus 10 W's receive tap while another sent NXDN AES
+calls, replayed through the soft modem (2026-12-17, 4800 bit/s, close range):
 
+| Lead | Calls | Started late | Lock lost after the first sync fit | Gain before the first lock |
+|---|---|---|---|---|
+| 4 slots | 14 | 11 | 9 | about 230 |
+| 1 slot | 16 | 5 | 3 | about 60 |
+
+With four slots the soft modem set its gain on the idle pattern ahead of the header; the header's sync then fit a
+level about 2.5 times too low, the gain overshot, and the next two syncs fitted above the modem's maximum level, so
+the lock held wrong for about 240 ms and the header's FACCH1 (with an AES call's IV) was lost. A receiver of another
+make decoded the same calls without errors either way.
 ## 4. Display
 
 Same bus, controller family, init tables and backlight as [hardware-dm1701.md](hardware-dm1701.md) 9, with these differences:

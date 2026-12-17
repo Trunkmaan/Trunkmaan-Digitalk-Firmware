@@ -24,8 +24,5 @@ BOARD_HAL_MODULES := hal_i2c
 MCU_DEFS   += -DGFX_INDEXED=1 -DGFX_FB_BYTES=10240u -DGFX_MAX_ROWS=128u -DUVF_LCD_HIDDEN_ROWS=0
 # The TYT images start the HSE as a crystal (hardware-mduv380.md 2); the bypass mode stays the fallback
 MCU_DEFS   += -DUVF_HSE_XTAL_FIRST=1
-# Four idle slots (120 ms) under the PA before an air mode's first frame, not the driver's one: with one, receivers
-# often lost an NXDN call's header or the frame after it while the carrier settled (hardware-mduv380.md 3.3)
-MCU_DEFS   += -DHRC6000_AIR_TX_LEAD_SLOTS=4
 # APRS receives FM audio from the audio tap's stream (Makefile BOARD_APRS_TAP)
 BOARD_APRS_TAP := y
