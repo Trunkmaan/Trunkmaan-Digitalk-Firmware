@@ -302,7 +302,7 @@ loaded over USB ([nxdn-codeplug.md](nxdn-codeplug.md) 3), and the mode is offere
 | A stored channel | the channel editor's Mode row: FM, DMR, P25, NXDN, NXDN AES in turn. The block's cipher 3 and key ID, the key's system in the tag ([nxdn-codeplug.md](nxdn-codeplug.md) 2). The AES key row shows the system's number and the key ID, and OK steps to the next key in order of system, then key ID; NXDN AES starts at the lowest. NXDN and NXDN AES in turn keep the RAN and the rate |
 | VFO, a plain channel | the mode tile after NXDN, `radio_req_mode(RADIO_MODE_NXDN \| RADIO_MODE_AES)` (on a plain channel a temporary change). `channel_t.aes_ref` nonzero, in RAM; the VFO's is saved in `vfo_nxdn_aes` ([settings-store.md](settings-store.md)). It transmits with the lowest NXDN AES key and that key's system (its unit ID, its receive keys) |
 | Save to channel | an NXDN AES VFO or plain channel becomes a stored NXDN AES channel with the lowest key |
-| Shown | "NXDN AES" as the mode name: the home screen, the Mode row, the tile's message. A stored channel shows it from the engine's cipher (`radio_nxdn_view_t.tx_cipher`) |
+| Shown | "NXDN AES" as the mode name on the Mode row and in the tile's message; "N-AES" where the status strip's icons leave about five characters (the strip, the home info line, the mode tile, the channel list). A stored channel shows it from the engine's cipher (`radio_nxdn_view_t.tx_cipher`) |
 
 The mode never sends in the clear. A channel or VFO in NXDN AES whose key is gone keeps the cipher, and the engine
 refuses PTT (5.1). Receive in NXDN AES: clear calls play, and AES calls play with the key of the VCALL's key ID in

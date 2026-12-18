@@ -139,6 +139,14 @@ static const flow_t flows[] = {
 #if CONFIG_NXDN
 	// NXDN the same way: the power, the RAN sent and the rate in the chips, the group PTT calls on the talk line
 	{ "NXDN channel shows its mode", "dlmode:nxdn", "", "mode=nxdn screen=home shows=NXDN shows=RAN_1_9600 shows=TG_1 hides=No_tone hides=SQ5", 0, false },
+#if CONFIG_DMR_AES
+	// A DMR AES channel names its mode beside NXDN AES, though its token in files is "AES" (channel-modes.md 6): D-AES
+	// where the status strip's icons leave little room, DMR AES on the Mode row
+	{ "DMR AES channel shows its mode", "chkind:0,aes up down", "", "screen=home shows=D-AES hides=DMR_AES", 0, false },
+#if CONFIG_CHANNEL_EDIT
+	{ "DMR AES channel: the Mode row", "chkind:0,aes up down", "ok 5 ok", "screen=channel shows=DMR_AES", 3, false },
+#endif
+#endif
 	{ "NXDN home: scrambled call on a stored channel",
 	  "chkind:3,nxdn,COUNTY_NXDN dlpos:3 dlmode:nxdn", "nxdnrx:1234,7,p",
 	  "screen=home shows=COUNTY_NXDN shows=ENC shows=ID_1234 shows=TG_7 hides=Encrypted:_not_played", 0, false },
@@ -1055,7 +1063,7 @@ static const flow_t flows[] = {
 	{ "S VFO mode: NXDN to NXDN AES", "nxdn nxdnaes ok 4 up ok quick 4 back quick 4 back", "quick 4",
 	  "toast=VFO:_NXDN_AES mode=nxdn", 2, false },
 	{ "S VFO mode: NXDN AES shows on the strip", "nxdn nxdnaes ok 4 up ok quick 4 back quick 4 back quick 4 back", "",
-	  "mode=nxdn screen=home shows=NXDN_AES", 0, false },
+	  "mode=nxdn screen=home shows=N-AES", 0, false },
 	{ "S VFO mode: NXDN AES back to FM", "nxdn nxdnaes ok 4 up ok quick 4 back quick 4 back quick 4 back", "quick 4",
 	  "toast=VFO:_FM mode=fm", 2, false },
 #endif

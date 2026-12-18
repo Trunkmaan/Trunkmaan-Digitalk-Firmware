@@ -15,6 +15,7 @@
 #include "i18n.h"
 #include "radio/radio.h"
 #include "codeplug/zone_edit.h"
+#include "codeplug/codeplug_modes.h"
 #if CONFIG_SATELLITE_TLE
 #include "satellite/store.h"
 #endif
@@ -93,6 +94,22 @@ static inline const char *ui_mode_name(uint8_t mode)
 static inline const char *ui_mode_name_aes(uint8_t mode, bool aes)
 {
 	return aes && mode == RADIO_MODE_NXDN ? "NXDN AES" : ui_mode_name(mode);
+}
+// The same in a mode's short form, where the status strip's icons or a list row leave room for about five characters
+static inline const char *ui_mode_short_aes(uint8_t mode, bool aes)
+{
+	return aes && mode == RADIO_MODE_NXDN ? "N-AES" : ui_mode_name(mode);
+}
+// A channel kind's name as the screens show it: its short name (codeplug_modes.h), but DMR AES says its mode beside
+// NXDN AES. Only the shown name: "AES" stays the kind's token in codeplug files and the Editor
+static inline const char *ui_kind_name(uint8_t kind)
+{
+	return kind == CODEPLUG_KIND_DMR_AES ? "DMR AES" : codeplug_kind_name(kind);
+}
+// The same in the short form (ui_mode_short_aes)
+static inline const char *ui_kind_short(uint8_t kind)
+{
+	return kind == CODEPLUG_KIND_DMR_AES ? "D-AES" : codeplug_kind_name(kind);
 }
 // NXDN AES keys (CONFIG_NXDN_AES, nxdn-codeplug.md 3), from the record headers: how many (0: none, the mode isn't
 // offered), and the one after *system / *id in order (*system CODEPLUG_SYSTEM_NONE: the first); false: none after

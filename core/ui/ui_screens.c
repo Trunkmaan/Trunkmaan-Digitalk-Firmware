@@ -296,7 +296,8 @@ static uint8_t rssi_bars(int16_t dbm)
 }
 
 // The mode word: AM where an FM channel or the VFO is received in AM (the air band); a channel of another kind
-// (docs/spec/channel-modes.md) its kind's short name
+// (docs/spec/channel-modes.md) its kind's short name. AES in the short form (N-AES, D-AES): the strip's icons leave
+// room for about five characters
 static const char *mode_word(const radio_view_t *v)
 {
 	bool aes = false;
@@ -305,10 +306,10 @@ static const char *mode_word(const radio_view_t *v)
 	aes = v->ch.mode == RADIO_MODE_NXDN && (v->ch.aes_ref != 0 || v->nxdn.tx_cipher == RADIO_NXDN_CIPHER_AES);
 #endif
 	if (aes) {
-		return ui_mode_name_aes(RADIO_MODE_NXDN, true);
+		return ui_mode_short_aes(RADIO_MODE_NXDN, true);
 	}
 	if (v->ch.kind != CODEPLUG_KIND_NONE) {
-		return codeplug_kind_name(v->ch.kind);
+		return ui_kind_short(v->ch.kind);
 	}
 	return v->ch.mode == RADIO_MODE_FM && v->am ? "AM" : ui_mode_name(v->ch.mode);
 }

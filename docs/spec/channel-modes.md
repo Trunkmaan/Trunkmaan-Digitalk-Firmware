@@ -247,7 +247,9 @@ know) is **parked**: the radio
 tunes its receive frequency with the DMR modem off, the squelch never opens, PTT is refused as a mode not in this
 build, scan and dual watch skip it, roaming doesn't take it as a repeater and it can't be copied to the VFO (the VFO
 holds plain FM and DMR only). Its mode word is the kind's short name (`?` for an unknown id), and Home says the mode
-is not in this build. A built kind's mode module takes the channel instead.
+is not in this build. A built kind's mode module takes the channel instead. The screens show the DMR AES kind as
+`DMR AES` beside NXDN AES, and as `D-AES` where the status strip's icons leave about five characters (the strip, the
+home info line, the mode tile, the channel list); its token in files stays `AES`.
 
 The firmware applies tags when it reads a channel (`codeplug_channel`), so every caller sees the kind. A codeplug with
 no tag pays one walk of the tag range per change of the area.
