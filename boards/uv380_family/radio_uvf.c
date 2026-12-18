@@ -76,6 +76,7 @@ static struct {
 	subtone_t rx_tone;
 	uint32_t bus_errors;	// I2C failures and failed chip operations since start (debug)
 	uint32_t bus_clears;	// times the AT1846S held SDA and was clocked free (i2c_bus_clear)
+	volatile uint32_t isr_bus_busy;	// interrupt-level transfers skipped because the bus was busy (i2c_isr_free)
 	uvf_radio_diag_t diag;
 	radio_status_t last_status;	// returned without bus traffic while DMR transmits
 	uint16_t tone_hz;		// FM TX tone in place of the microphone (tx_tone), 0 = none
@@ -181,6 +182,28 @@ static void i2c_bus_clear(void)
 	i2c_line(PIN_PORT(PIN_I2C3_SDA), PIN_MASK(PIN_I2C3_SDA), true);
 }
 
+// Whether an interrupt may start a transfer now: no task-level transfer owns the peripheral, and the bus frees within
+// I2C_ISR_BUSY_US. Right after a write the bus stays busy for the few microseconds its stop takes, so the writes of one
+// sequence wait that out. Longer is a held bus: the HAL would wait up to 25 ms for it (I2C_TIMEOUT_BUSY_FLAG) whatever
+// timeout it is given, and it stays busy for good while the AT1846S holds SDA after a cut-short read, until a
+// task-level transfer's bus clear frees it. A modem interrupt that waited there each timeslot took most of the
+// processor at 9600 bit/s NXDN, so the task that would clear the bus never ran (crash-log.md 1.2.1 found it)
+#define I2C_ISR_BUSY_US		100u	// a stop at 400 kHz takes under 10 us
+static bool i2c_isr_free(void)
+{
+	if (HAL_I2C_GetState(&i2c3) != HAL_I2C_STATE_READY) {
+		return false;
+	}
+	uint32_t t0 = hal_micros();
+	while (__HAL_I2C_GET_FLAG(&i2c3, I2C_FLAG_BUSY)) {
+		if (hal_micros() - t0 >= I2C_ISR_BUSY_US) {
+			r.isr_bus_busy++;
+			return false;
+		}
+	}
+	return true;
+}
+
 // Task-level transfers from more than one task (the radio task's driver, the debug link's CHIP_REG): one at a time,
 // so a retry's peripheral reset never lands in another task's transfer. ISR writes (rf_isr_write) don't take it
 static SemaphoreHandle_t i2c_lock;
@@ -191,7 +214,7 @@ static bool i2c_xfer_once(uint8_t reg, uint8_t *buf, bool write, bool isr)
 {
 	int tries = isr ? 1 : I2C_TRIES;
 	for (int i = 0; i < tries; i++) {
-		if (isr && HAL_I2C_GetState(&i2c3) != HAL_I2C_STATE_READY) {
+		if (isr && !i2c_isr_free()) {
 			return false;
 		}
 		HAL_StatusTypeDef st = write
@@ -241,10 +264,11 @@ static bool rf_write(void *ctx, uint8_t reg, uint16_t val)
 }
 
 // One AT1846S page 0 register write from a modem ISR (or with them masked): a single try, skipped when a task-level
-// transfer owns I2C3 or the chip is on another page. Never touches the task-level driver's cache
+// transfer owns I2C3, the bus is busy (i2c_isr_free) or the chip is on another page. Never touches the task-level
+// driver's cache
 static bool rf_isr_write(uint8_t reg, uint16_t val)
 {
-	if (r.rf_page != 0 || HAL_I2C_GetState(&i2c3) != HAL_I2C_STATE_READY) {
+	if (r.rf_page != 0 || !i2c_isr_free()) {
 		return false;
 	}
 	uint8_t buf[2] = { (uint8_t)(val >> 8), (uint8_t)val };
@@ -618,6 +642,11 @@ void uvf_rf_dmr_service(void)
 		r.rf_rx_retries++;
 		(void)rf_to_rx();	// the whole sequence again (it clears rf_rx_pending); a key pending stays
 	}
+}
+
+uint32_t uvf_i2c_isr_busy(void)
+{
+	return r.isr_bus_busy;
 }
 
 void uvf_rf_dmr_counters(uint32_t *skipped, uint32_t *unarmed, uint32_t *rx_retries)

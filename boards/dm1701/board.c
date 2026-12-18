@@ -166,6 +166,9 @@ const board_t board = {
 	.flash = &stm32_spi_flash,
 	.chip_reg = uvf_chip_reg,
 	.hw_line = uvf_hw_line,
+#if CONFIG_DEBUGLINK
+	.view_line = uvf_view_line,
+#endif
 #if CONFIG_DIAG
 	.diag_line = uvf_diag_line,
 	.diag_reset = uvf_diag_reset,

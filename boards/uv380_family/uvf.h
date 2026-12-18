@@ -145,6 +145,10 @@ const char *uvf_cal_source(void);	// "working", "factory", "mixed" (one band eac
 void uvf_cal_why(char *out, uint8_t len, uint8_t marker[8]);
 uint8_t uvf_cal_byte(uint16_t offset);
 bool uvf_diag_line(uint8_t i, char *buf, uint8_t len);
+// The debug link's board.* keys (view_uvf.c): the AT1846S bus's failures and the RF switch's skips
+bool uvf_view_line(uint8_t i, char *buf, uint8_t len);
+// Interrupt-level AT1846S transfers skipped because the bus was busy (radio_uvf.c)
+uint32_t uvf_i2c_isr_busy(void);
 // Zero the counters behind the diagnostics lines (board.diag_reset)
 void uvf_diag_reset(void);
 
