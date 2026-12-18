@@ -58,9 +58,9 @@ typedef struct {
 	// parameter block, which its mode module fetches (codeplug_tag_params); none of them live here
 	uint8_t kind;
 	uint8_t system;
-#if CONFIG_DMR_AES || CONFIG_NXDN_AES
-	// DMR AES: 1 + the eight-bit PI key ID, zero for a missing or malformed reference. NXDN AES (RAM only, nxdn.md
-	// 6.2): nonzero on an NXDN AES channel or VFO, a stored channel's 1 + key ID
+#if CONFIG_DMR_AES || CONFIG_NXDN_AES || CONFIG_P25_AES
+	// DMR AES: 1 + the eight-bit PI key ID, zero for a missing or malformed reference. NXDN AES and P25 AES (RAM
+	// only, nxdn.md 6.2, p25-aes.md 5): nonzero on an NXDN AES or P25 AES channel or VFO
 	uint16_t aes_ref;
 #endif
 } channel_t;
@@ -68,7 +68,7 @@ typedef struct {
 // aes_ref where a build has it, else 0 (and a set does nothing)
 static inline uint16_t channel_aes_ref(const channel_t *c)
 {
-#if CONFIG_DMR_AES || CONFIG_NXDN_AES
+#if CONFIG_DMR_AES || CONFIG_NXDN_AES || CONFIG_P25_AES
 	return c->aes_ref;
 #else
 	(void)c;
@@ -78,7 +78,7 @@ static inline uint16_t channel_aes_ref(const channel_t *c)
 
 static inline void channel_set_aes_ref(channel_t *c, uint16_t ref)
 {
-#if CONFIG_DMR_AES || CONFIG_NXDN_AES
+#if CONFIG_DMR_AES || CONFIG_NXDN_AES || CONFIG_P25_AES
 	c->aes_ref = ref;
 #else
 	(void)c;

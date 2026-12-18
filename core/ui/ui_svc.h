@@ -96,15 +96,15 @@ static inline const char *ui_mode_name(uint8_t mode)
 	return mode == RADIO_MODE_DMR ? "DMR" : mode == RADIO_MODE_P25 ? "P25" : mode == RADIO_MODE_NXDN ? "NXDN" :
 	       mode == RADIO_MODE_YSF ? "YSF" : "FM";
 }
-// The same with NXDN AES (aes: the channel sends AES, nxdn.md 6.5)
+// The same with NXDN AES or P25 AES (aes: the channel sends AES, nxdn.md 6.5, p25-aes.md 5)
 static inline const char *ui_mode_name_aes(uint8_t mode, bool aes)
 {
-	return aes && mode == RADIO_MODE_NXDN ? "NXDN AES" : ui_mode_name(mode);
+	return aes && mode == RADIO_MODE_NXDN ? "NXDN AES" : aes && mode == RADIO_MODE_P25 ? "P25 AES" : ui_mode_name(mode);
 }
 // The same in a mode's short form, where the status strip's icons or a list row leave room for about five characters
 static inline const char *ui_mode_short_aes(uint8_t mode, bool aes)
 {
-	return aes && mode == RADIO_MODE_NXDN ? "N-AES" : ui_mode_name(mode);
+	return aes && mode == RADIO_MODE_NXDN ? "N-AES" : aes && mode == RADIO_MODE_P25 ? "P-AES" : ui_mode_name(mode);
 }
 // A channel kind's name as the screens show it: its short name (codeplug_modes.h), but DMR AES says its mode beside
 // NXDN AES. Only the shown name: "AES" stays the kind's token in codeplug files and the Editor
@@ -121,6 +121,9 @@ static inline const char *ui_kind_short(uint8_t kind)
 // offered), and the one after *system / *id in order (*system CODEPLUG_SYSTEM_NONE: the first); false: none after
 uint8_t ui_svc_nxdn_aes_keys(void);
 bool ui_svc_nxdn_aes_key_next(uint8_t *system, uint8_t *id);
+// The same for P25 AES keys (CONFIG_P25_AES, p25-codeplug.md 2.4), 16-bit key IDs
+uint8_t ui_svc_p25_aes_keys(void);
+bool ui_svc_p25_aes_key_next(uint8_t *system, uint16_t *kid);
 // Copy to VFO: the channel on view into the VFO, which opens (CONFIG_VFO). Returns a radio_vfo_copy_t: VFO_COPY_OK
 // when the request went to the radio core, else why nothing changed
 uint8_t ui_svc_vfo_copy(const radio_view_t *v);

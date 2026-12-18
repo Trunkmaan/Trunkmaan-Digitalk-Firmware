@@ -93,6 +93,7 @@ typedef struct {
 	uint32_t src;		// the caller's unit ID, 0 not known yet
 	uint32_t dst;		// the talk group or the unit called
 	uint32_t talk;		// what PTT calls (the settings' tx_dst): a talk group, or a unit with RADIO_P25_TALK_UNIT
+	bool tx_aes;		// PTT sends P25 AES (CONFIG_P25_AES, p25-aes.md 5), while it runs
 } radio_p25_view_t;
 
 // Counters for the debug link (any task reads them; the radio task writes them while P25 runs)
@@ -188,6 +189,10 @@ bool radio_p25_trunked(void);
 void radio_p25_retuned(void);
 // The settings or the channel's parameters changed: the engine takes them (not while transmitting)
 void radio_p25_apply(const channel_t *ch, uint16_t number, uint32_t own_id);
+#if CONFIG_P25_AES
+// The engine runs a channel that sends AES (radio_air_aes_poll saves the epoch its MIs need)
+bool radio_p25_aes_wanted(void);
+#endif
 // Every tick: the voice stream, the view and the counters. True when the view changed
 bool radio_p25_poll(radio_p25_view_t *v);
 

@@ -5,36 +5,12 @@
 #if CONFIG_NXDN_AES
 #include <string.h>
 #include "nxdn/nxdn_aes.h"
+#include "crypto/mi_lfsr.h"
 #include "dmr/ambe/ambeFec.h"
-
-// The LFSR's feedback taps: the register bits that hold X^64, X^62, X^46, X^38, X^27 and X^15 (TS 1-D figure 5.3-5).
-// The register shifts toward b63, which is the output; the feedback enters at b0
-#define TAPS	((1ull << 63) | (1ull << 61) | (1ull << 45) | (1ull << 37) | (1ull << 26) | (1ull << 14))
-
-static uint64_t lfsr64(uint64_t r, uint64_t *out)
-{
-	uint64_t o = 0;
-
-	for (int i = 0; i < 64; i++) {
-		uint64_t t = r & TAPS;
-
-		t ^= t >> 32;
-		t ^= t >> 16;
-		t ^= t >> 8;
-		t ^= t >> 4;
-		t ^= t >> 2;
-		t ^= t >> 1;
-		o = (o << 1) | (r >> 63);
-		r = (r << 1) | (t & 1u);
-	}
-	if (out)
-		*out = o;
-	return r;
-}
 
 uint64_t nxdn_aes_seed_next(uint64_t seed)
 {
-	return lfsr64(seed, NULL);
+	return mi_lfsr_next(seed);	// the same register as P25's message indicator (crypto/mi_lfsr.h)
 }
 
 static void put64(uint8_t *p, uint64_t v)
