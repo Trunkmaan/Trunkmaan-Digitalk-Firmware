@@ -192,8 +192,9 @@ uint32_t hrc6000_air_fit_tap(const air_profile_t *p, const hrc_chip_t *chip, con
 {
 	uint32_t f = chip_fit(p, chip, copy_only);
 
-	// The copy receives what the correlator can't; transmit stays the chip's, so a profile it can't send gets nothing
-	if (f != 0 && (f & AIR_FIT_RX) == 0 && tap != NULL) {
+	// The copy receives what the correlator can't; transmit stays the chip's, so a profile it can't send gets nothing,
+	// unless no provider sends it (a receive-only shape)
+	if ((f != 0 || (p != NULL && air_shape_rx_only(p->shape))) && (f & AIR_FIT_RX) == 0 && tap != NULL) {
 		f |= air_softmodem_rx_fit(p, tap);
 	}
 	return f;
@@ -862,7 +863,15 @@ static void rx_samples(hrc6000_air_t *a)
 			ring_resync(a, h, t);
 			return;
 		}
-		if (a->gap_half[(t / HALF) % 2u]) {
+		// A transmission queued and about to key (tx_begin): its encoder runs from here on, and with the soft modem
+		// beside it the CPU falls behind, the task that keys among the starved. Nothing received now is used
+		if (txq_count(a) > 0) {
+			a->rx_dropped = true;
+			a->rtail = t + HALF;
+			continue;
+		}
+		if (a->gap_half[(t / HALF) % 2u] || a->rx_dropped) {
+			a->rx_dropped = false;
 			air_softmodem_rx_reset(a->sm);	// lost samples or a new set-up before this half: timing starts over
 		}
 		uint32_t t0 = now(a);
@@ -1093,6 +1102,9 @@ bool hrc6000_air_tx_begin(hrc6000_air_t *a)
 		a->pa = false;
 		a->tx = HRC6000_AIR_START;
 		w(a, R_L2_CTL, L2_ACTIVE);	// own timing: the first timeslot interrupt comes up to 30 ms after
+	} else if (a->tx == HRC6000_AIR_RX) {
+		a->txq_tail = a->txq_head;	// a transmission refused: nothing left queued holds receive off
+		a->end_req = false;
 	}
 	unlock(a);
 	return ok;

@@ -141,7 +141,7 @@ static struct {
 
 uint32_t air_softmodem_rx_fit(const air_profile_t *p, const hal_baseband_t *bb)
 {
-	return p->sym_rate * 5u <= bb->rx_rate_hz * 3u ? AIR_FIT_RX | AIR_FIT_SOFT : 0;
+	return p->sym_rate * 4u <= bb->rx_rate_hz * 3u ? AIR_FIT_RX | AIR_FIT_SOFT : 0;
 }
 
 bool air_softmodem_rx_open(air_softmodem_t *m, const air_profile_t *p, uint32_t rate_hz, uint16_t counts_per_khz,
@@ -1049,6 +1049,15 @@ static void test_copy(void)
 	air_profile_t z = q;
 	z.sym_rate = 1200;
 	CHECK(hrc6000_air_fit_tap(&z, NULL, &tap, false) == 0);	// nothing to send it with: no session
+	// A receive-only shape (Phase 2's H-DQPSK, 6000 symbols/s) the chip can't take: the copy receives it alone
+	z = p;
+	z.sym_rate = 6000;
+	z.shape = AIR_SHAPE_HDQPSK;
+	CHECK(hrc6000_air_fit(&z) == 0);
+	CHECK(hrc6000_air_fit_tap(&z, NULL, NULL, false) == 0);
+	CHECK(hrc6000_air_fit_tap(&z, NULL, &tap, false) == (AIR_FIT_RX | AIR_FIT_SOFT));
+	z.shape = AIR_SHAPE_RRC;
+	CHECK(hrc6000_air_fit_tap(&z, NULL, &tap, false) == 0);	// one a provider could send stays the chip's to refuse
 	// A chip without physical layer receive (air_tx_only) receives through the copy only, a profile its correlator
 	// would take too
 	CHECK(hrc6000_air_fit_tap(&p, &chip_c5, &tap, false) ==
@@ -1122,6 +1131,29 @@ static void test_copy(void)
 	CHECK(smg.n == at + 2 * HRC6000_AIR_COPY_HALF && smg.resets == resets);
 	copy_half(1, true);
 	CHECK(smg.n == at + 3 * HRC6000_AIR_COPY_HALF && smg.resets == resets + 1 && smg.reset_at[resets] == at + 2 * HRC6000_AIR_COPY_HALF);
+
+	// A transmission queued, not keyed yet: halves still come and are dropped, not demodulated (the encoder runs
+	// beside; both can outrun the CPU). Dropped by an abort: receive starts over at the next half
+	air_tx_chunk_t c = chunk(0x11, 10, 0);
+	CHECK(hrc6000_air_tx_queue(AIR, &c));
+	resets = smg.resets;
+	at = smg.n;
+	uint32_t halves0 = AIR->st.halves;
+	copy_half(0, true);
+	copy_half(1, true);
+	CHECK(AIR->st.halves == halves0 + 2 && smg.n == at && AIR->rtail == AIR->rhead);
+	hrc6000_air_tx_abort(AIR);
+	copy_half(0, true);
+	CHECK(smg.n == at + HRC6000_AIR_COPY_HALF && smg.resets == resets + 1 && smg.reset_at[resets] == at);
+	// Refused (the session suspended): the queue goes with it, and receive comes back after the resume
+	CHECK(hrc6000_air_tx_queue(AIR, &c));
+	hrc6000_air_suspend(AIR);
+	CHECK(!hrc6000_air_tx_begin(AIR) && hrc6000_air_tx_space(AIR) == HRC6000_AIR_TXQ);
+	hrc6000_air_rx_restart(AIR);
+	at = smg.n;
+	copy_half(1, true);
+	copy_half(0, true);
+	CHECK(smg.n > at);
 
 	// An interrupt of another kind takes nothing
 	uint32_t halves = AIR->st.halves;
