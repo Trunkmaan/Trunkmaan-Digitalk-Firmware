@@ -775,8 +775,7 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
   (Settings > Display, `settings_t.accent`) are for color displays
   too. On a 1 bpp display the three rows are dimmed ("Colors are for color screens"); a build without
   `CONFIG_UI_COLOR` (section 5) has no such rows. A color other than
-  Default is the list and tile focus (with black text) and the dual watch panes' channel numbers (on the light theme a number stays
-  the text color: the light shades don't read on white). The filled bar (on by default) is reverse video: the status
+  Default is the list and tile focus (with black text). The filled bar (on by default) is reverse video: the status
   strip's background in the color (light gray with Default, white in the high-contrast theme, red in night), its text and icons
   black, the IDLE pill inverse on it; RX, TX and NO TX keep their own pill colors and words (P5). On it the pill is the strip's full height (a one-cell
   pill left a line of the strip's color under it) against the bezel, its corners rounded by two pixels. Left of the

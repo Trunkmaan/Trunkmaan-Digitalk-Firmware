@@ -1266,13 +1266,7 @@ static void pane_value(sbuf_t *b, uint8_t i)
 		sb_str(b, "VFO ");
 		sb_freq(b, p->rx_hz);
 	} else {
-		sb_str(b, TEXT_ALT_OPEN);
-		sb_u32(b, p->number, 1);
-		sb_chr(b, ' ');
 		sb_str(b, p->name);
-		sb_str(b, TEXT_ALT_NEXT);
-		sb_str(b, p->name);
-		sb_str(b, TEXT_ALT_CLOSE);
 	}
 }
 

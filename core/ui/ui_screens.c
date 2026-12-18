@@ -37,11 +37,10 @@ static bool ui_strip_fill;
 static void accent_apply(void)
 {
 	ui_col.focus_fg = ui_col.fg;
-	ui_col.chnum = ui_col.dim;
 	if (!CONFIG_UI_COLOR)
 		return;
 	if (ui_theme == UI_THEME_NIGHT) {
-		ui_col.strip_bg = ui_col.focus = ui_col.chnum = ui_col.fg;
+		ui_col.strip_bg = ui_col.focus = ui_col.fg;
 		ui_col.strip_warn = ui_col.focus_fg = ui_col.bg;
 		return;
 	}
@@ -76,7 +75,6 @@ static void accent_apply(void)
 	if (a != UI_ACCENT_DEFAULT) {
 		ui_col.focus = c;
 		ui_col.focus_fg = RGB565(0, 0, 0);
-		ui_col.chnum = ui_theme == UI_THEME_LIGHT ? ui_col.fg : c;	// light shades don't read as digits on white
 	}
 }
 
@@ -2750,8 +2748,6 @@ static int dual_pill_w(const char *word)
 	const font_t *sm = ui_layout.small;
 	return gfx_text_width(sm, word) + 2 * (sm->w >= 8 ? 4 : 3);
 }
-// The channel number's font next to a name in f: medium beside the large font, else the name's
-static const font_t *dual_num_font(const font_t *f) { return f == ui_layout.large ? ui_layout.medium : f; }
 
 // The pane's first-row text: the channel name, the VFO's frequency, or the selected VFO's typed digits
 static void dual_name(const ui_state_t *s, int i, char *buf, size_t len)
@@ -2769,26 +2765,20 @@ static void dual_name(const ui_state_t *s, int i, char *buf, size_t len)
 		sb_str(&b, p->name);
 }
 
-// The largest font up to the layout's name font in which pane i's name fits whole next to its number and the
-// widest pill (PTT)
+// The largest font up to the layout's name font in which pane i's name fits whole next to the widest
+// pill (PTT)
 static const font_t *dual_name_font(const ui_state_t *s, int i, const font_t *nf)
 {
 	const ui_layout_t *L = &ui_layout;
-	const ui_dual_pane_t *p = &s->dual.pane[i];
 	const font_t *order[] = { L->large, L->medium, L->small };
-	char buf[40], num[8];
-	sbuf_t nb;
-	sb_init(&nb, num, sizeof num);
-	sb_u32(&nb, p->number, 1);
+	char buf[40];
 	dual_name(s, i, buf, sizeof buf);
 	int room = gfx_width() - dual_x0(nf) - dual_pill_w("PTT") - L->small->w / 2 - 1;
 	for (unsigned k = 0; k < 3; k++) {
 		const font_t *f = order[k];
 		if (f->h > nf->h)
 			continue;
-		const font_t *mf = dual_num_font(f);
-		int need = gfx_text_width(f, buf) + (p->vfo ? 0 : gfx_text_width(mf, num) + mf->w / 2);
-		if (need <= room || f == L->small)
+		if (gfx_text_width(f, buf) <= room || f == L->small)
 			return f;
 	}
 	return L->small;
@@ -2896,11 +2886,6 @@ static void dual_pane(const radio_view_t *v, const ui_state_t *s, int i, int y, 
 	if ((tx || sel) && ft->detail != NULL) {
 		dual_name(s, i, buf, sizeof buf);
 		int need = gfx_text_width(f, buf);
-		if (!p->vfo) {
-			sb_init(&b, fit, sizeof fit);
-			sb_u32(&b, p->number, 1);
-			need += gfx_text_width(dual_num_font(f), fit) + dual_num_font(f)->w / 2;
-		}
 		// Row 3 has room for it after the frequency and chips
 		dual_row3(p, dual_r3, sizeof dual_r3);
 		int room3 = w - x0 - gfx_text_width(ft->detail, dual_r3) - 2 * ft->detail->w;
@@ -2913,19 +2898,9 @@ static void dual_pane(const radio_view_t *v, const ui_state_t *s, int i, int y, 
 		rx_end -= sm->w / 2 + 1;
 	}
 
-	// Row 1, left: the channel number (medium, the channel number's color) and name in the names' font; the VFO: its
-	// frequency
+	// Row 1, left: the channel name in the names' font (no codeplug-wide channel number); the VFO: its frequency
 	int base = y1 + nf->ascent;
 	int x = x0;
-	if (!p->vfo) {
-		char num[8];
-		sbuf_t nb;
-		sb_init(&nb, num, sizeof num);
-		sb_u32(&nb, p->number, 1);
-		const font_t *mf = dual_num_font(f);
-		x = gfx_text(mf, x, base - mf->ascent, num, quiet || gfx_bpp() == 1 ? ui_col.dim : ui_col.chnum) +
-			mf->w / 2;
-	}
 	dual_name(s, i, buf, sizeof buf);
 	if (tx && p->vfo && !entry) {	// the VFO transmitting: its TX frequency (the view's channel is the selected pane's)
 		sb_init(&b, buf, sizeof buf);

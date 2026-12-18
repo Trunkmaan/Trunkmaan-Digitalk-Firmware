@@ -522,7 +522,7 @@ static void test_night_palette(void)
 				red = red && (c[i] & 0x07FFu) == 0;
 			CHECK(red);
 			CHECK(ui_col.focus == RGB565(255, 0, 0) && ui_col.strip_bg == ui_col.focus);
-			CHECK(ui_col.focus_fg == 0 && ui_col.strip_warn == 0 && ui_col.chnum == ui_col.fg);
+			CHECK(ui_col.focus_fg == 0 && ui_col.strip_warn == 0);
 		}
 	}
 	CHECK(ui_theme_get() == UI_THEME_NIGHT);
