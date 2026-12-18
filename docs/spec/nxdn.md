@@ -305,7 +305,8 @@ loaded over USB ([nxdn-codeplug.md](nxdn-codeplug.md) 3), and the mode is offere
 | Shown | "NXDN AES" as the mode name on the Mode row and in the tile's message; "N-AES" where the status strip's icons leave about five characters (the strip, the home info line, the mode tile, the channel list). A stored channel shows it from the engine's cipher (`radio_nxdn_view_t.tx_cipher`) |
 
 The mode never sends in the clear. A channel or VFO in NXDN AES whose key is gone keeps the cipher, and the engine
-refuses PTT (5.1). Receive in NXDN AES: clear calls play, and AES calls play with the key of the VCALL's key ID in
+refuses PTT (5.1), with "AES key or TX disabled" as DMR AES shows it; while the power-up's epoch is being saved,
+"AES: saving, try again" ([p25-aes.md](p25-aes.md) 5, which shares the epoch). Receive in NXDN AES: clear calls play, and AES calls play with the key of the VCALL's key ID in
 the channel's system. Only NXDN AES decrypts AES: in plain NXDN (or a scrambler channel) an AES call is held as by a
 radio without the key, whatever keys the radio holds (`nxdn_engine_cfg_t.tx_cipher`, the mode, in `rx_keys`). A
 change of mode takes effect at once, also during a call. So the mode alone shows whether the radio can listen, as a
