@@ -792,6 +792,9 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 	case DL_VIEW_AUDIO:
 		debuglink_view_audio(t);
 		break;
+	case DL_VIEW_CPU:
+		debuglink_view_cpu(t);
+		break;
 	case DL_VIEW_SENSORS:
 		sensors_section(t);
 		break;

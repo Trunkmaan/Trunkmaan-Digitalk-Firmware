@@ -9,6 +9,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "app/task_stack.h"
+#include "app/task_cpu.h"
 #include "debuglink/dl_fmt.h"
 #include "hal_vocoder.h"
 #include "radio/radio.h"
@@ -65,7 +66,8 @@ void debuglink_start(void);
 	X(NXDN, 38, "nxdn")		/* NXDN on the channel: the call, settings, the provider's fit, engine counters (debuglink_view_nxdn.c) */ \
 	X(POWER, 39, "power")		/* the power levels' drives and the DMR PA key-up (were in DL_VIEW_CORE until view version 6) */ \
 	X(DMRIP, 40, "dmrip")		/* the debug link over the air: its counters and the detour (debuglink_dmrip.c) */ \
-	X(SENSORS, 41, "sensors")	/* the temperature sensors and the fan (core/app/temp.c) */
+	X(SENSORS, 41, "sensors")	/* the temperature sensors and the fan (core/app/temp.c) */ \
+	X(CPU, 42, "cpu")		/* each task's processor time: the last second, and at the hang before this start (debuglink_view_tasks.c) */
 
 typedef enum {
 #define DL_VIEW_ID(id, n, name)	DL_VIEW_##id = (n),
@@ -215,6 +217,10 @@ uint32_t debuglink_reply_gen(void);
 // apart from the snapshot (task_stack_snapshot) so the host tests can feed it
 void debuglink_view_tasks(dl_text_t *t);
 void debuglink_view_tasks_format(const task_stack_t *ts, unsigned n, unsigned untracked, dl_text_t *t);
+// The cpu section (the same file): each task's processor time over the last window, then (hang non-NULL) what the
+// crash capture kept of it before this start
+void debuglink_view_cpu(dl_text_t *t);
+void debuglink_view_cpu_format(const task_cpu_t *now, const task_cpu_t *hang, dl_text_t *t);
 
 #if defined(CONFIG_HOTSPOT_SPLIT) && CONFIG_HOTSPOT_SPLIT
 // The split duplex command SPLIT and its view text (debuglink_split.c, docs/spec/debuglink.md 3.15)

@@ -14,6 +14,7 @@
 #include "task.h"
 #if CONFIG_TASK_STACKS
 #include "app/task_stack.h"
+#include "app/task_cpu.h"
 #ifndef configIDLE_TASK_NAME
 #define configIDLE_TASK_NAME	"IDLE"	// the kernel's default, which only tasks.c sees
 #endif
@@ -47,6 +48,12 @@ uint32_t crash_stack_return(uint32_t sp, unsigned words)
 	return 0;
 }
 
+#if CONFIG_TASK_CPU
+static const char *task_name(void *task)
+{
+	return pcTaskGetName((TaskHandle_t)task);
+}
+#endif
 #if CONFIG_TASK_STACKS
 // The other tasks, from the debug link's task table: not the running one (the record's registers are its, and on an
 // interrupt its saved context is old), nor the idle task, which only ever waits for work. Not inlined: its frame stays
@@ -91,6 +98,10 @@ void crash_commit(crash_record_t *r)
 	}
 #if CONFIG_TASK_STACKS
 	put_tasks(r);
+#if CONFIG_TASK_CPU
+	// Who had the processor over the last second or two: for a hang, the task that starved the idle one
+	task_cpu_freeze(hal_micros(), r->uptime_ms, task_name);
+#endif
 #endif
 	crash_record_t *store = hal_crash_store();
 	crash_seal(r, store);

@@ -1038,9 +1038,11 @@ crashTest: $(CRASHT) $(CORE)/crash/crash.h $(ROOT)/hal/hal_crash.h $(CORE)/ui/ui
 # The crash capture (core/crash/crash_capture.c) on a stand-in RTOS (stubs/crash_rtos/): the transmitter off first, with
 # interrupts off, on every way in, before the store and the restart (docs/spec/crash-log.md 8); the task snapshot
 TESTS   += crashCaptureTest
-CRASHC  := crashCaptureTest.c $(CORE)/crash/crash_capture.c $(CORE)/crash/crash.c $(CORE)/debuglink/dl_fmt.c
+CRASHC  := crashCaptureTest.c $(CORE)/crash/crash_capture.c $(CORE)/crash/crash.c $(CORE)/debuglink/dl_fmt.c \
+           $(CORE)/app/task_cpu.c
 crashCaptureTest: $(CRASHC) $(CORE)/crash/crash.h $(ROOT)/hal/hal_crash.h $(ROOT)/hal/board.h $(wildcard stubs/crash_rtos/*.h)
-	$(CC) $(CFLAGS) -Istubs/crash_rtos -I$(ROOT)/hal -DCONFIG_TASK_STACKS=1 -Wshadow -o $@ $(CRASHC)
+	$(CC) $(CFLAGS) -Istubs/crash_rtos -I$(ROOT)/hal -DCONFIG_TASK_STACKS=1 '-DRFOUNDRY_CPU_RAM_NOINIT_SECTION=".noinit"' \
+		-Wshadow -o $@ $(CRASHC)
 
 run: run-crash
 run-crash: crashTest crashCaptureTest
@@ -1276,8 +1278,19 @@ run-stubLink: stubLinkTest
 # kernel's task table is faked)
 TSTACK  := taskStackTest.c $(CORE)/debuglink/debuglink_view_tasks.c $(CORE)/debuglink/dl_fmt.c
 TESTS   += taskStackTest
-taskStackTest: $(TSTACK) $(CORE)/debuglink/debuglink.h $(CORE)/app/task_stack.h
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_TASK_STACKS=1 -o $@ $(TSTACK)
+taskStackTest: $(TSTACK) $(CORE)/debuglink/debuglink.h $(CORE)/app/task_stack.h $(CORE)/app/task_cpu.h
+	$(CC) $(CFLAGS) -Istubs/crash_rtos -I$(ROOT)/hal -Wshadow -DCONFIG_TASK_STACKS=1 -o $@ $(TSTACK)
+
+# Each task's processor time (core/app/task_cpu.c): the switch hooks on a fake clock, the windows, the hang's capture
+TCPU    := taskCpuTest.c $(CORE)/app/task_cpu.c
+TESTS   += taskCpuTest
+taskCpuTest: $(TCPU) $(CORE)/app/task_cpu.h $(CORE)/app/task_stack.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow '-DRFOUNDRY_CPU_RAM_NOINIT_SECTION=".noinit"' -o $@ $(TCPU)
+
+run: run-taskCpu
+run-taskCpu: taskCpuTest
+	./taskCpuTest
+.PHONY: run-taskCpu
 
 run: run-taskStack
 run-taskStack: taskStackTest

@@ -6,6 +6,9 @@
 #include <stdio.h>
 #include <string.h>
 #include "debuglink/debuglink.h"
+#include "crash/crash.h"
+#include "FreeRTOS.h"
+#include "task.h"
 
 static int failures, checks;
 
@@ -49,6 +52,45 @@ bool task_stack_irq(uint32_t *free_bytes)
 	return fake_irq;
 }
 
+// --- the fake processor time and crash record (core/app/task_cpu.c, core/crash) ---
+
+static task_cpu_t fake_now, fake_hang;
+static bool have_now, have_hang;
+static crash_record_t fake_rec;
+static bool have_rec;
+static uint32_t asked_uptime;
+
+bool task_cpu_window(task_cpu_t *out, task_cpu_name_t name)
+{
+	(void)name;
+	*out = fake_now;
+	return have_now;
+}
+
+bool task_cpu_frozen(uint32_t uptime_ms, task_cpu_t *out)
+{
+	asked_uptime = uptime_ms;
+	*out = fake_hang;
+	return have_hang;
+}
+
+const crash_record_t *crash_last(void)
+{
+	return have_rec ? &fake_rec : NULL;
+}
+
+char *pcTaskGetName(TaskHandle_t t)
+{
+	return t;
+}
+
+static void cpu_add(task_cpu_t *c, const char *name, uint32_t us)
+{
+	snprintf(c->t[c->n].name, sizeof(c->t[c->n].name), "%s", name);
+	c->t[c->n].us = us;
+	c->n++;
+}
+
 static void add(const char *name, uint32_t free_bytes)
 {
 	snprintf(fake[fake_n].name, sizeof(fake[fake_n].name), "%s", name);
@@ -58,14 +100,19 @@ static void add(const char *name, uint32_t free_bytes)
 
 static char out[1024];
 
-static const char *render(void)
+static const char *render_with(void (*view)(dl_text_t *t))
 {
 	dl_text_t t;
 
 	dl_text_init(&t, out, sizeof(out) - 1);
-	debuglink_view_tasks(&t);
+	view(&t);
 	out[t.len] = '\0';
 	return out;
+}
+
+static const char *render(void)
+{
+	return render_with(debuglink_view_tasks);
 }
 
 static int has(const char *line)
@@ -166,6 +213,73 @@ static void testUntrackedAndFull(void)
 	CHECK(strlen(out) < 600, "a full table stays well inside a reply: %u bytes", (unsigned)strlen(out));
 }
 
+static void testCpuNone(void)
+{
+	have_now = have_hang = have_rec = false;
+	render_with(debuglink_view_cpu);
+	CHECK(strcmp(out, "cpu.built=1\ncpu.window=0\ncpu.hang=0\n") == 0, "nothing yet: '%s'", out);
+}
+
+static void testCpuWindowAndHang(void)
+{
+	memset(&fake_now, 0, sizeof fake_now);
+	memset(&fake_hang, 0, sizeof fake_hang);
+	fake_now.span_us = 1000123;
+	cpu_add(&fake_now, "dmr", 600000);
+	cpu_add(&fake_now, "Tmr Svc", 12);
+	cpu_add(&fake_now, "gps", 0);
+	fake_hang.span_us = 1400000;
+	cpu_add(&fake_hang, "dmr", 1000000);
+	cpu_add(&fake_hang, "radio", 105000);
+	have_now = true;
+	have_rec = true;
+	fake_rec.uptime_ms = 4242;
+	have_hang = true;
+	render_with(debuglink_view_cpu);
+	CHECK(has("cpu.window=1") && has("cpu.span_us=1000123"), "the window: '%s'", out);
+	CHECK(has("cpu.dmr=600000") && has("cpu.Tmr_Svc=12"), "per task, names as keys: '%s'", out);
+	CHECK(strstr(out, "cpu.gps") == NULL, "a task that didn't run is left out: '%s'", out);
+	CHECK(has("cpu.hang=1") && has("cpu.hang.span_us=1400000"), "the hang's capture: '%s'", out);
+	CHECK(has("cpu.hang.dmr=1000000") && has("cpu.hang.radio=105000"), "per task at the hang: '%s'", out);
+	CHECK(asked_uptime == 4242, "the capture matched by the record's uptime: %u", (unsigned)asked_uptime);
+	// No record before this start: the capture isn't asked for
+	CHECK(strstr(out, "irq.") == NULL, "no marked handler, no irq key: '%s'", out);
+	snprintf(fake_hang.irq[1].name, sizeof(fake_hang.irq[1].name), "sys");
+	fake_hang.irq[1].us = 900000;
+	fake_hang.irq[1].n = 225;
+	snprintf(fake_hang.irq[2].name, sizeof(fake_hang.irq[2].name), "rftx");	// marked, never entered
+	render_with(debuglink_view_cpu);
+	CHECK(has("cpu.hang.irq.sys=900000,225"), "a handler's time and entries: '%s'", out);
+	CHECK(strstr(out, "irq.rftx") == NULL, "a handler that never ran is left out: '%s'", out);
+	have_rec = false;
+	asked_uptime = 0;
+	render_with(debuglink_view_cpu);
+	CHECK(has("cpu.hang=0") && asked_uptime == 0, "no record, no capture: '%s'", out);
+	// A full table, every task busy, in both windows, still fits a reply (DL_REPLY_MAX 1024, the status included).
+	// The times add up to the span: 16 tasks share a second, and 2 s at the hang
+	memset(&fake_now, 0, sizeof fake_now);
+	memset(&fake_hang, 0, sizeof fake_hang);
+	fake_now.span_us = 1000000;
+	fake_hang.span_us = 2000000;
+	for (unsigned i = 0; i < TASK_STACK_MAX; i++) {
+		char name[13];
+		snprintf(name, sizeof(name), "task%02u", i);
+		cpu_add(&fake_now, name, 1000000u / TASK_STACK_MAX);
+		cpu_add(&fake_hang, name, 2000000u / TASK_STACK_MAX);
+	}
+	for (unsigned k = 0; k < TASK_CPU_IRQS; k++) {
+		snprintf(fake_now.irq[k].name, sizeof(fake_now.irq[k].name), "ts_bod%u", k);
+		fake_now.irq[k].us = 999999;
+		fake_now.irq[k].n = 99999;
+		fake_hang.irq[k] = fake_now.irq[k];
+		fake_hang.irq[k].us = 1999999;
+	}
+	have_rec = true;
+	render_with(debuglink_view_cpu);
+	CHECK(strlen(out) < 1000 && has("cpu.hang.task15=125000") && has("cpu.hang.irq.ts_bod3=1999999,99999"),
+	      "a full table and every handler fit: %u bytes", (unsigned)strlen(out));
+}
+
 int main(void)
 {
 	testEmpty();
@@ -174,6 +288,8 @@ int main(void)
 	testNamesAsKeys();
 	testIrqStack();
 	testUntrackedAndFull();
+	testCpuNone();
+	testCpuWindowAndHang();
 	printf("taskStackTest: %d checks, %d failures\n", checks, failures);
 	return failures ? 1 : 0;
 }

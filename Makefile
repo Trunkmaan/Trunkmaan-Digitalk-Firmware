@@ -204,6 +204,11 @@ endif
 ifneq ($(CONFIG_TASK_STACKS),y)
 APP_SRC := $(filter-out core/app/task_stack.c,$(APP_SRC))
 endif
+# Each task's processor time (core/app is always globbed): only with its switch, which also turns on the kernel's
+# context switch hooks in the platforms' FreeRTOSConfig.h
+ifneq ($(CONFIG_TASK_CPU),y)
+APP_SRC := $(filter-out core/app/task_cpu.c,$(APP_SRC))
+endif
 # The idle task's watchdog feed (core/app is always globbed): only with its switch, which also turns on the idle hook in
 # the platforms' FreeRTOSConfig.h
 ifneq ($(CONFIG_WATCHDOG),y)

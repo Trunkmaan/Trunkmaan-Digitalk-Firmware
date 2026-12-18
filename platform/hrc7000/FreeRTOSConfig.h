@@ -54,6 +54,12 @@
 #include "app/task_stack.h"
 #define traceTASK_CREATE(tcb)			task_stack_created(tcb)
 #define traceTASK_DELETE(tcb)			task_stack_deleted(tcb)
+// ... and each task's processor time (core/app/task_cpu.c): who had it when the idle task starved
+#if CONFIG_TASK_CPU
+#include "app/task_cpu.h"
+#define traceTASK_SWITCHED_OUT()		task_cpu_out(pxCurrentTCB)
+#define traceTASK_SWITCHED_IN()			task_cpu_in(pxCurrentTCB)
+#endif
 #endif
 
 #define INCLUDE_vTaskPrioritySet		1

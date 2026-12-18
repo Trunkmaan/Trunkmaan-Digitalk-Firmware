@@ -12,6 +12,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "app/task_stack.h"
+#include "app/task_cpu.h"
 
 static int failures;
 
@@ -51,6 +52,8 @@ uint8_t hal_crash_reset_flags(uint32_t *raw) { *raw = 0; return CRASH_RESET_UNKN
 bool hal_crash_ram_addr(uint32_t a) { (void)a; return false; }	// no stack copy: host pointers don't fit in 32 bits
 bool hal_crash_code_addr(uint32_t a) { (void)a; return false; }
 uint32_t hal_millis(void) { return 1234; }
+static uint32_t fake_us;
+uint32_t hal_micros(void) { return fake_us; }
 
 void hal_crash_restart(void)
 {
@@ -102,6 +105,9 @@ static void test_commit(void)
 	r.arch = CRASH_ARCH_CK803;
 	r.kind = CRASH_KIND_FAULT;
 	r.cause = 2;
+	fake_us = 300;
+	task_cpu_switched_in(task_name, fake_us);	// the running task, since 300 us
+	fake_us = 1000;
 	if (setjmp(restarted) == 0)
 		crash_commit(&r);
 	check_order("fault", CRASH_KIND_FAULT);
@@ -113,6 +119,11 @@ static void test_commit(void)
 		CHECK(strncmp(store.tasks[k].name, want[k], CRASH_TAG_LEN) == 0);
 	CHECK(store.tasks[0].where == 0 && store.tasks[1].where == 0x03001235u);
 	CHECK(store.tasks[5].where == 0x03004000u + 'd' && memcmp(store.tasks[5].name, "dmr\0", 4) == 0);
+	// Each task's processor time, kept for the next start with the crash's uptime: the running task's since its switch
+	task_cpu_t cpu;
+	CHECK(task_cpu_frozen(1234, &cpu));
+	CHECK(cpu.n == 12 && cpu.span_us == 700u);
+	CHECK(strcmp(cpu.t[1].name, "radio") == 0 && cpu.t[1].us == 700u && cpu.t[0].us == 0);
 }
 
 static void test_stack(void)

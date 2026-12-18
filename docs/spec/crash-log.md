@@ -123,6 +123,24 @@ The return address is a candidate, as the stack words are (4): a code address le
 call looks the same. A kernel task's own wait (the timer task's) can resolve to a kernel function. The packed report
 (4) leaves the snapshot out; the debug link's view shows it (`crash.t<k>`).
 
+#### 1.2.1 Processor time per task
+
+A hang says the idle task didn't run; the processor time says which task had the processor instead. With
+`CONFIG_TASK_CPU` (on with `CONFIG_TASK_STACKS`) the platforms' `FreeRTOSConfig.h` pass every context switch to `core/app/task_cpu.c`
+(`traceTASK_SWITCHED_OUT` / `traceTASK_SWITCHED_IN`), which adds each task's time from `hal_micros` to its slot in the
+task table and closes a window every second (`TASK_CPU_WINDOW_US`). An interrupt's time counts to the task it
+interrupted. The handlers a platform marks (`task_cpu_irq_enter` / `task_cpu_irq_leave`, up to 4, `TASK_CPU_IRQS`)
+are also timed and counted on their own, so a storm of interrupts can be told from a busy task: their time is in the
+interrupted task's too. A handler nested in another marked one counts in both. The STM32F4 HR_C6000 glue marks its
+timeslot (`ts`, `ts_body`), system (`sys`) and RF transmit (`rftx`) interrupts.
+
+| Item | Value |
+|---|---|
+| Capture | `crash_commit` freezes the last full window plus the current one up to the crash, the running task's time since its switch included (`task_cpu_freeze`): 1-2 s. A marked handler the hang check interrupted adds its time so far and one entry |
+| Kept | outside the record (it holds 256 bytes), in memory a reset doesn't clear (`RFOUNDRY_CPU_RAM_NOINIT`), tagged with the record's `uptime_ms` and a checksum. A platform without such memory keeps nothing |
+| Shown | the debug link's `cpu` section ([debuglink.md](debuglink.md) 3.7, section 42): `cpu.hang.*` when the capture matches the record from before this start, `cpu.*` for the last second now |
+| Cost | `hal_micros` and a search of 16 slots per switch |
+
 ### 1.3 The restart cause
 
 A reset the capture never sees leaves no record: the hardware watchdog after a hang with interrupts off, a supply dip,

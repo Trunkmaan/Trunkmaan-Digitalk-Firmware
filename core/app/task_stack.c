@@ -4,7 +4,10 @@
 // the snapshot reads the table with the scheduler suspended, so no task is deleted or freed while its stack is walked
 // (the idle task frees a deleted task's memory, and it can't run then).
 #include <string.h>
+#include "config.h"
 #include "app/task_stack.h"
+#include "app/task_cpu.h"
+#include "hal_time.h"
 #include "board.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -77,3 +80,26 @@ bool task_stack_irq(uint32_t *free_bytes)
 	*free_bytes = board.system->irq_stack_free();
 	return true;
 }
+
+#if CONFIG_TASK_CPU
+// The kernel's context switch hooks (FreeRTOSConfig.h): the time from the platform's microsecond clock
+void task_cpu_out(void *task)
+{
+	task_cpu_switched_out(task, hal_micros());
+}
+
+void task_cpu_in(void *task)
+{
+	task_cpu_switched_in(task, hal_micros());
+}
+
+void task_cpu_irq_enter(unsigned id, const char *name)
+{
+	task_cpu_irq_in(id, name, hal_micros());
+}
+
+void task_cpu_irq_leave(unsigned id)
+{
+	task_cpu_irq_out(id, hal_micros());
+}
+#endif

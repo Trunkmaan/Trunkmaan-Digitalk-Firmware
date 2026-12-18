@@ -24,6 +24,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "hal_time.h"
+#include "app/task_cpu.h"
 #include "debuglink/dlog.h"
 #if CONFIG_AIR
 #include "modem/hrc_common/hrc6000_air.h"
@@ -314,7 +315,11 @@ static void exti_enable(bool on)
 
 static void ts_body(void);
 
-void EXTI0_IRQHandler(void)
+// The handlers' own time for the cpu view and the hang capture (core/app/task_cpu.h), one id each: one nested in
+// another must not take its start time
+enum { IRQ_CPU_TS, IRQ_CPU_TS_BODY, IRQ_CPU_SYS, IRQ_CPU_RFTX };
+
+static void ts_tick(void)
 {
 	__HAL_GPIO_EXTI_CLEAR_IT(INT_TS);
 	if (!ts_split) {
@@ -330,11 +335,20 @@ void EXTI0_IRQHandler(void)
 	NVIC_SetPendingIRQ(TS_BODY_IRQn);
 }
 
+void EXTI0_IRQHandler(void)
+{
+	task_cpu_irq_enter(IRQ_CPU_TS, "ts");
+	ts_tick();
+	task_cpu_irq_leave(IRQ_CPU_TS);
+}
+
 // Tail-chained after EXTI0 at the modem level, or after the system interrupt the port read preempted. Numbered
 // below EXTI1, so with both pending the tick still comes first, as with one line
 void TS_BODY_IRQHandler(void)
 {
+	task_cpu_irq_enter(IRQ_CPU_TS_BODY, "ts_body");
 	ts_body();
+	task_cpu_irq_leave(IRQ_CPU_TS_BODY);
 }
 
 static void ts_body(void)
@@ -358,7 +372,7 @@ static void ts_body(void)
 	hrc6000_dmr_isr_timeslot(&eng);
 }
 
-void EXTI1_IRQHandler(void)
+static void sys_isr(void)
 {
 	__HAL_GPIO_EXTI_CLEAR_IT(INT_SYS);
 #if CONFIG_AIR
@@ -371,7 +385,14 @@ void EXTI1_IRQHandler(void)
 	hrc6000_dmr_isr_sys(&eng);
 }
 
-void EXTI2_IRQHandler(void)
+void EXTI1_IRQHandler(void)
+{
+	task_cpu_irq_enter(IRQ_CPU_SYS, "sys");
+	sys_isr();
+	task_cpu_irq_leave(IRQ_CPU_SYS);
+}
+
+static void rftx_isr(void)
 {
 	__HAL_GPIO_EXTI_CLEAR_IT(INT_RFTX);
 #if CONFIG_AIR
@@ -381,6 +402,13 @@ void EXTI2_IRQHandler(void)
 	}
 #endif
 	hrc6000_dmr_isr_rftx(&eng);
+}
+
+void EXTI2_IRQHandler(void)
+{
+	task_cpu_irq_enter(IRQ_CPU_RFTX, "rftx");
+	rftx_isr();
+	task_cpu_irq_leave(IRQ_CPU_RFTX);
 }
 
 // --- RX trace (debug link log) ---

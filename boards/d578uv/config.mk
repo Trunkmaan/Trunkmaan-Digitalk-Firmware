@@ -43,6 +43,8 @@ CONFIG_BT_PTT ?= y
 CONFIG_APRS_RX ?= n
 # USRP needs PCM both ways (below)
 CONFIG_NET_USRP ?= n
+# Each task's processor time takes 0.9 KB of RAM, and this radio's 96 KB are full (core/app/task_cpu.c)
+CONFIG_TASK_CPU ?= n
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;
 # docs/build-config.md, "Unsupported, not written, unconfirmed")
 BOARD_UNSUPPORTED += FONT_XL	# the 160x128 panel is too small for the large font (it is for 240 px and wider)

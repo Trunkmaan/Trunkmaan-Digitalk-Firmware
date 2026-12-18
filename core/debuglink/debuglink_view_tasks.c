@@ -5,6 +5,14 @@
 #include "config.h"
 #include "debuglink/debuglink.h"
 #include "app/task_stack.h"
+#include "app/task_cpu.h"
+#if CONFIG_TASK_STACKS
+#include "FreeRTOS.h"
+#include "task.h"
+#endif
+#if CONFIG_TASK_CPU && CONFIG_CRASH_LOG
+#include "crash/crash.h"
+#endif
 
 // A task name as a key: FreeRTOS names may hold spaces ("Tmr Svc"), keys hold letters, digits and '_'
 static void key_name(char *out, const char *name)
@@ -64,5 +72,66 @@ void debuglink_view_tasks(dl_text_t *t)
 	}
 #else
 	dl_text(t, "tasks.built=0\n");
+#endif
+}
+
+// Each task's microseconds: "<prefix>span_us", then "<prefix><name>" per task that ran (both windows of a full table
+// would not fit a reply), then "<prefix>irq.<name>=<us>,<entries>" per marked interrupt handler that ran
+static void cpu_lines(const char *prefix, const task_cpu_t *c, dl_text_t *t)
+{
+	char key[TASK_STACK_NAME_LEN + 1];
+
+	_Static_assert(TASK_CPU_IRQ_NAME_LEN <= TASK_STACK_NAME_LEN, "an interrupt's name fits the key buffer");
+
+	dl_text(t, "%sspan_us=%u\n", prefix, (unsigned)c->span_us);
+	for (unsigned i = 0; i < c->n && i < TASK_STACK_MAX; i++) {
+		if (c->t[i].us == 0) {
+			continue;
+		}
+		key_name(key, c->t[i].name);
+		dl_text(t, "%s%s=%u\n", prefix, key, (unsigned)c->t[i].us);
+	}
+	for (unsigned k = 0; k < TASK_CPU_IRQS; k++) {
+		if (c->irq[k].n == 0 || c->irq[k].name[0] == '\0') {
+			continue;
+		}
+		key_name(key, c->irq[k].name);
+		dl_text(t, "%sirq.%s=%u,%u\n", prefix, key, (unsigned)c->irq[k].us, (unsigned)c->irq[k].n);
+	}
+}
+
+void debuglink_view_cpu_format(const task_cpu_t *now, const task_cpu_t *hang, dl_text_t *t)
+{
+	dl_text(t, "cpu.built=1\ncpu.window=%u\n", now != NULL);
+	if (now != NULL) {
+		cpu_lines("cpu.", now, t);
+	}
+	dl_text(t, "cpu.hang=%u\n", hang != NULL);
+	if (hang != NULL) {
+		cpu_lines("cpu.hang.", hang, t);
+	}
+}
+
+#if CONFIG_TASK_CPU
+static const char *rtos_name(void *task)
+{
+	return pcTaskGetName((TaskHandle_t)task);
+}
+#endif
+
+void debuglink_view_cpu(dl_text_t *t)
+{
+#if CONFIG_TASK_CPU
+	static task_cpu_t now, hang;	// 2 x 280 bytes: off the caller's stack
+	bool have_now = task_cpu_window(&now, rtos_name);
+	bool have_hang = false;
+#if CONFIG_CRASH_LOG
+	const crash_record_t *r = crash_last();
+
+	have_hang = r != NULL && task_cpu_frozen(r->uptime_ms, &hang);
+#endif
+	debuglink_view_cpu_format(have_now ? &now : NULL, have_hang ? &hang : NULL, t);
+#else
+	dl_text(t, "cpu.built=0\n");
 #endif
 }
