@@ -1185,6 +1185,61 @@ static void test_copy(void)
 	fm_ram = false;
 }
 
+// The ring's read position out of step with the write position (ahead of it, behind by more than the ring holds, or
+// off a half's boundary): the poll processes nothing it would read there, never loops on it, sets the read position
+// back to the write position and starts the soft modem over, and the halves after it come through. Before the guard
+// the poll's loop ended only when the two met, so a read position ahead ran for good and the hang check restarted
+// the radio (9600 bit/s NXDN keyed quickly)
+static void test_ring_resync(void)
+{
+	static const hal_baseband_t tap = { .rx_rate_hz = HRC6000_AIR_COPY_HZ, .rx_hi_hz = HRC6000_AIR_COPY_HI_HZ };
+	air_profile_t p = p25();
+	const uint32_t HALF = HRC6000_AIR_COPY_HALF;
+
+	fresh();
+	memset(&smg, 0, sizeof(smg));
+	fm_ram = true;
+	copy_next = 0;
+	hrc6000_air_init(AIR, &dev, &ops, BUF, &sm_mem, &tap, true);
+	CHECK(hrc6000_air_open(AIR, &p, on_event, NULL) && AIR->rx_copy);
+	for (int k = 0; k <= 2; k++) {
+		copy_half(k % 2, true);
+	}
+	CHECK(smg.calls == 2 && hrc6000_air_resyncs().count == 0 && AIR->rtail == AIR->rhead);
+
+	// Ahead: nothing processed, back in step, the first case's positions kept
+	uint32_t h = AIR->rhead;
+	int calls = smg.calls, resets = smg.resets;
+	AIR->rtail = h + HALF;
+	hrc6000_air_poll(AIR);
+	CHECK(smg.calls == calls && AIR->rtail == h && smg.resets == resets + 1);
+	CHECK(hrc6000_air_resyncs().count == 1 && hrc6000_air_resyncs().head == h && hrc6000_air_resyncs().tail == h + HALF &&
+	      hrc6000_air_resyncs().tx == HRC6000_AIR_RX);
+	copy_half(1, true);
+	CHECK(smg.calls == calls + 1 && AIR->rtail == AIR->rhead);
+
+	// Behind by more than the ring, and off a half's boundary: the same, the first case's positions still kept
+	AIR->rtail = AIR->rhead - 3u * HALF;
+	hrc6000_air_poll(AIR);
+	AIR->rtail = AIR->rhead - 7u;
+	hrc6000_air_poll(AIR);
+	CHECK(smg.calls == calls + 1 && AIR->rtail == AIR->rhead && hrc6000_air_resyncs().count == 3 &&
+	      hrc6000_air_resyncs().tail == h + HALF);
+
+	// A half waiting while the session transmits stays for the end of the transmission
+	copy_half(0, false);
+	AIR->tx = HRC6000_AIR_RUN;
+	AIR->tx_n = 0;
+	AIR->t_begin = t_us;	// a slot clock running: not a stall
+	hrc6000_air_poll(AIR);
+	CHECK(smg.calls == calls + 1 && AIR->rtail + HALF == AIR->rhead);
+	AIR->tx = HRC6000_AIR_RX;
+	hrc6000_air_poll(AIR);
+	CHECK(smg.calls == calls + 2 && AIR->rtail == AIR->rhead && hrc6000_air_resyncs().count == 3);
+	hrc6000_air_close(AIR, true);
+	fm_ram = false;
+}
+
 // A board that receives through the copy only: a profile the correlator would take opens on the copy, the chip in FM
 // and the soft modem receiving; the same board without the option opens on the correlator
 static void test_copy_only(void)
@@ -1489,6 +1544,7 @@ int main(void)
 	test_abort_stall_suspend();
 	test_open_close();
 	test_copy();
+	test_ring_resync();
 	test_copy_only();
 	test_air_lost_note();
 	test_copy_saved_once();

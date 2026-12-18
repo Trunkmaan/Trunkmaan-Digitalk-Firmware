@@ -1144,6 +1144,11 @@ static bool air_rx_counts(air_rx_counts_t *c)
 				.copy_restarts = AIR->st.copy_restarts, .lost_ms = air_lost.ms,
 				.rearms = AIR->st.rearms, .gaps = AIR->st.gaps,
 				.level16 = AIR->rx_copy ? 0 : AIR->outer16, .offset16 = AIR->rx_copy ? 0 : AIR->dc16 };
+	hrc6000_air_resync_t rs = hrc6000_air_resyncs();
+	c->ring_resyncs = rs.count;
+	c->resync_head = rs.head;
+	c->resync_tail = rs.tail;
+	c->resync_tx = rs.tx;
 	memcpy(c->lost_regs, air_lost.regs, sizeof c->lost_regs);
 	unlock(NULL);
 	return true;

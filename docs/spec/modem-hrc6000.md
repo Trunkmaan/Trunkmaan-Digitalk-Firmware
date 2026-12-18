@@ -1081,7 +1081,13 @@ back at close.
 - The interrupt copies the full half into a ring of two halves, stamped with its time (the last sample is the
   interrupt's, the first 255 samples earlier). A half that finds the ring full is dropped (`overruns`), and the half
   after it starts the soft modem over, as does the first half after open, `rx_restart` or a transmission.
-- The task runs the soft modem on each half. Its state lies in the halted slot engine's transmit queue, at the first
+- The task runs the soft modem on each half, at most a ring's worth per poll and never while transmitting. A read
+  position out of step with the write position (ahead of it, behind by more than the ring or off a half's boundary)
+  is set back to the write position and the soft modem starts over. Each one counts (`hrc6000_air_resyncs`,
+  `airp.ring_resyncs`, in the driver's own memory: the session's state fills the engine's event queue); the first one's positions and transmit state are kept (`airp.resync_head`,
+  `airp.resync_tail`, `airp.resync_tx`: 0 receive, 1 start, 2 run, 3 last, 4 tail). Before this guard the task's loop
+  ended only when the two met, and the hang check restarted the radio.
+- The soft modem's state lies in the halted slot engine's transmit queue, at the first
   address aligned for it (the queue is bytes; an unaligned state faults).
 - The band is 0 to 3400 Hz. The counts per kHz are not known (`rx_counts_per_khz` 0): the soft modem takes the level
   from each sync. Positive is above the carrier.

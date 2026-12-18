@@ -38,6 +38,11 @@ void debuglink_view_air(dl_text_t *t)
 				(unsigned)rc.lost_regs[0], (unsigned)rc.lost_regs[1], (unsigned)rc.lost_regs[2],
 				(unsigned)rc.lost_regs[3]);
 		}
+		dl_text(t, "airp.ring_resyncs=%u\n", (unsigned)rc.ring_resyncs);
+		if (rc.ring_resyncs != 0) {
+			dl_text(t, "airp.resync_head=%u\nairp.resync_tail=%u\nairp.resync_tx=%u\n", (unsigned)rc.resync_head,
+				(unsigned)rc.resync_tail, (unsigned)rc.resync_tx);
+		}
 	} else {
 		dl_text(t, "airp.open=0\n");
 	}

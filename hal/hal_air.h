@@ -138,6 +138,10 @@ typedef struct {
 	uint32_t gaps;		// chunks flagged AIR_CHUNK_GAP
 	int16_t level16;	// an outer symbol's level now, in the chip's counts x 16
 	int16_t offset16;	// the receive offset removed now (a carrier off frequency), same unit
+	// A tap provider's sample ring: its read position found out of step with the write position and set back
+	uint32_t ring_resyncs;
+	uint32_t resync_head, resync_tail;	// ... the first one's write and read positions as found
+	uint8_t resync_tx;	// ... and the provider's transmit state then (its spec lists the values)
 } air_rx_counts_t;
 
 // A tap provider receiving this long with no copy half (one comes every few tens of ms), in a session or for the

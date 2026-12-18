@@ -112,6 +112,14 @@ typedef struct {
 	uint32_t modem_span_us;	// ... for this much signal
 } hrc6000_air_stats_t;
 
+// The copy ring's read position found out of step with its write position and set back (10.6), since the session or
+// tap opened. Kept in the driver's own memory: the session's fills the slot engine's event queue to the byte
+typedef struct {
+	uint32_t count;
+	uint32_t head, tail;	// the first one's positions (rhead, rtail) as found
+	uint8_t tx;		// ... and the transmit state then (HRC6000_AIR_RX ...)
+} hrc6000_air_resync_t;
+
 // Receive is the rest state; the transmit states follow the slots: START (set up, the first slot not yet taken), RUN,
 // LAST (the AIR_TX_LAST chunk is on air), TAIL (one idle slot after it), then the PA drop and TX_DONE
 enum { HRC6000_AIR_RX, HRC6000_AIR_START, HRC6000_AIR_RUN, HRC6000_AIR_LAST, HRC6000_AIR_TAIL };
@@ -230,6 +238,8 @@ void hrc6000_air_isr_sys(hrc6000_air_t *a);
 void hrc6000_air_isr_rftx(hrc6000_air_t *a);
 // The board's modem task: events to the callback, the re-arm's second write, the transmit and copy watchdogs
 void hrc6000_air_poll(hrc6000_air_t *a);
+// The ring resyncs since the last open or tap start (task level)
+hrc6000_air_resync_t hrc6000_air_resyncs(void);
 
 // The tap (hal_baseband_t receive): the chip in DMR with the slot engine halted, no session (task level)
 bool hrc6000_air_tap_start(hrc6000_air_t *a);

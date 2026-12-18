@@ -336,6 +336,9 @@ static uint32_t sample_time(const hrc6000_air_t *a, uint32_t i)
 	return a->t_half[(i / HALF) % 2u] + (i % HALF) * SAMPLE_US;
 }
 
+// The ring resyncs (rx_samples) since the last open or tap start
+static hrc6000_air_resync_t resyncs;
+
 // A new set-up to come (open, tap start, the board's mode entry, the close): copy_on reads the registers again
 static void copy_forget(hrc6000_air_t *a)
 {
@@ -774,6 +777,7 @@ bool hrc6000_air_tap_start(hrc6000_air_t *a)
 	a->rhead = a->rtail = 0;
 	copy_forget(a);
 	memset(&a->st, 0, sizeof(a->st));
+	memset(&resyncs, 0, sizeof(resyncs));
 	copy_on(a);
 	unlock(a);
 	return true;
@@ -828,14 +832,34 @@ static void sm_out(const air_chunk_t *c, void *ctx)
 	}
 }
 
+// The read position out of step with the write position: none of the samples it would read is one the interrupt put
+// there. Back in step at the write position, the soft modem starting over; the first case's positions are kept
+static void ring_resync(hrc6000_air_t *a, uint32_t h, uint32_t t)
+{
+	if (resyncs.count++ == 0) {
+		resyncs.head = h;
+		resyncs.tail = t;
+		resyncs.tx = a->tx;
+	}
+	__atomic_thread_fence(__ATOMIC_RELEASE);
+	a->rtail = h;
+	air_softmodem_rx_reset(a->sm);
+}
+
 // Copy samples the interrupt put in the ring, through the soft modem a half at a time (each has its own time stamp
-// and gap flag)
+// and gap flag). At most what the ring holds per call, and never while transmitting: a loop that only ends when the
+// read position meets the write position never ends once the two are out of step, and the hang check restarts the
+// radio (modem-hrc6000.md 10.6)
 static void rx_samples(hrc6000_air_t *a)
 {
-	for (;;) {
+	for (uint32_t k = 0; k < HRC6000_AIR_RING / HALF; k++) {
 		uint32_t h = a->rhead, t = a->rtail;
 		__atomic_thread_fence(__ATOMIC_ACQUIRE);
-		if (t == h || !a->open) {
+		if (t == h || !a->open || a->tx != HRC6000_AIR_RX || a->rx_paused) {
+			return;
+		}
+		if (h - t > HRC6000_AIR_RING || (h - t) % HALF != 0u) {
+			ring_resync(a, h, t);
 			return;
 		}
 		if (a->gap_half[(t / HALF) % 2u]) {
@@ -889,11 +913,17 @@ bool hrc6000_air_open(hrc6000_air_t *a, const air_profile_t *p, air_event_cb_t c
 	a->mod_saved = false;
 	a->tick_any = false;
 	memset(&a->st, 0, sizeof(a->st));
+	memset(&resyncs, 0, sizeof(resyncs));
 	w(a, R_FM_AUDIO, 0x00);	// nothing of the receiver to the line out: the speaker carries only hal_audio_t
 	rx_setup(a);
 	a->open = true;
 	unlock(a);
 	return true;
+}
+
+hrc6000_air_resync_t hrc6000_air_resyncs(void)
+{
+	return resyncs;
 }
 
 void hrc6000_air_close(hrc6000_air_t *a, bool chip)
