@@ -11,6 +11,9 @@
 #include "p25/p25_codeplug.h"
 #include "codeplug/codeplug_modes.h"
 #include "radio/radio_bands.h"
+#include "radio/radio_air_aes.h"
+#include "radio/radio.h"
+#include "codeplug/codeplug_tag.h"
 #if CONFIG_IMBE
 #include "imbe/imbeVoice.h"
 // the call layer packs what a frame's codes corrected as the decoder reads it
@@ -119,9 +122,17 @@ typedef struct {
 		};
 #endif
 	};
-	p25_trunk_t trunk;
+	union {
+		p25_trunk_t trunk;
+#if CONFIG_P25_AES
+		p25_engine_keys_t keys;	// a conventional channel's (eng.keys): AES never runs on a trunked one
+#endif
+	};
 #else
 	p25_engine_t eng;
+#if CONFIG_P25_AES
+	p25_engine_keys_t keys;
+#endif
 #if CONFIG_IMBE
 	imbe_voice_mem_t voice;
 #endif
@@ -175,7 +186,22 @@ static void v_start(const p25_call_t *c, void *ctx) { (void)c; (void)ctx; imbeVo
 static void v_frame(const uint8_t v[P25_IMBE_BYTES], uint8_t errs, void *ctx) { (void)ctx; imbeVoiceRxFrame(v, errs); }
 static void v_end(void *ctx) { (void)ctx; imbeVoiceRxEnd(); }
 static bool v_tx(uint8_t v[P25_IMBE_BYTES], void *ctx) { (void)ctx; return imbeVoiceTxNext(v); }
-static const p25_engine_hooks_t voice_hooks = { .rx_start = v_start, .rx_voice = v_frame, .rx_end = v_end, .tx_voice = v_tx };
+#if CONFIG_P25_AES
+static bool v_aes_key(uint8_t system, uint16_t kid, uint8_t key[P25_AES_KEY_BYTES], void *ctx)
+{
+	(void)ctx;
+	return p25_system_aes_key(system, kid, key);
+}
+
+// The call's block (radio_air_aes.h, p25-aes.md 4)
+static bool v_aes_nonce(uint8_t block[AES_BLOCK_BYTES], void *ctx);
+#endif
+static const p25_engine_hooks_t voice_hooks = {
+	.rx_start = v_start, .rx_voice = v_frame, .rx_end = v_end, .tx_voice = v_tx,
+#if CONFIG_P25_AES
+	.aes_key = v_aes_key, .aes_nonce = v_aes_nonce,
+#endif
+};
 #endif
 static radio_p25_stats_t stats;
 static p25_call_stats_t call_base;	// the call layer's counters when the engine started (they restart with it)
@@ -353,8 +379,33 @@ void radio_p25_params(const channel_t *ch, uint16_t number, uint32_t own_id, p25
 		cfg->unit_id = (set.unit_id != 0 ? set.unit_id : cc.unit_id) & 0xFFFFFFu;
 		talk_lc(&cfg->tx_lc, cc.target_unit, cc.target);
 		cfg->talkaround = cc.talkaround;
+#if CONFIG_P25_AES
+		// Encrypted with the key of the channel's system (p25-codeplug.md 2.4). Another algorithm than AES: no key
+		// of it here, so PTT is refused, never sent clear. 0 is clear, as the block reads (p25_conv_decode)
+		if (cc.conv.algid != P25_CP_ALG_CLEAR && cc.conv.algid != 0u) {
+			cfg->aes = true;
+			cfg->key_system = cc.conv.algid == P25_CP_ALG_AES ? ch->system : CODEPLUG_SYSTEM_NONE;
+			cfg->tx_kid = cc.conv.kid;
+			cfg->lc_protect = (cc.conv.enc_flags & P25_CP_LC_PROTECT) != 0;
+		}
+#endif
 		return;
 	}
+#if CONFIG_P25_AES
+	// P25 AES on the VFO or a plain channel (p25-aes.md 5): the lowest P25 AES key, the link control clear. None: PTT
+	// is refused, never sent clear
+	if (channel_aes_ref(ch) != 0) {
+		uint8_t system = CODEPLUG_SYSTEM_NONE;
+		uint16_t kid = 0;
+
+		cfg->aes = true;
+		cfg->key_system = CODEPLUG_SYSTEM_NONE;
+		if (p25_aes_key_next(&system, &kid)) {
+			cfg->key_system = system;
+			cfg->tx_kid = kid;
+		}
+	}
+#endif
 	cfg->rx_nac = set.rx_nac;
 	cfg->tx_nac = set.tx_nac;
 	cfg->rx_tgid = set.rx_tgid;
@@ -1036,7 +1087,12 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 		ttx = (mem->trunk.cfg.flags & P25_FOLLOW_TX) != 0;
 	} else
 #endif
+	{
 		radio_p25_params(ch, number, own_id, &cfg);
+#if CONFIG_P25_AES
+		cfg.keys = &mem->keys;
+#endif
+	}
 #if CONFIG_IMBE
 	imbeVoiceBegin(&mem->voice, P25_VOICE_FRAMES, TX_FRAMES);	// a call plays once a whole LDU is queued
 	hooks = &voice_hooks;
@@ -1198,6 +1254,9 @@ static void settings_view(radio_p25_view_t *n)
 	n->talk = s.tx_dst;
 	if (s.unit_call)
 		n->flags |= RADIO_P25_TALK_UNIT;
+#if CONFIG_P25_AES
+	n->tx_aes = mem != NULL && !P2_ON && mem->eng.cfg.aes;
+#endif
 }
 
 bool radio_p25_poll(radio_p25_view_t *v)
@@ -1396,9 +1455,46 @@ static bool p25_tx_failed(void)
 	return e != NULL && p25_engine_tx_failed(e);
 }
 
+#if CONFIG_P25_AES
+static bool v_aes_nonce(uint8_t block[AES_BLOCK_BYTES], void *ctx)
+{
+	p25_engine_t *e = engine();
+
+	(void)ctx;
+	return radio_air_aes_nonce(block, e != NULL ? e->cfg.unit_id : 0u);
+}
+
+bool radio_p25_aes_wanted(void)
+{
+	p25_engine_t *e = engine();
+
+	return e != NULL && e->cfg.aes;
+}
+
+static uint8_t p25_aes_deny(void)
+{
+	p25_engine_t *e = engine();
+	uint8_t key[P25_AES_KEY_BYTES];
+	bool have;
+
+	if (e == NULL || !e->cfg.aes)
+		return TXDENY_NONE;
+	have = p25_system_aes_key(e->cfg.key_system, e->cfg.tx_kid, key);
+	memset(key, 0, sizeof key);
+	if (!have)
+		return TXDENY_AES_KEY;
+	return radio_air_aes_ready() ? (uint8_t)TXDENY_NONE : (uint8_t)TXDENY_AES_WAIT;
+}
+#endif
+
 const radio_air_ops_t radio_p25_air = {
 	radio_p25_running, p25_no_tx, radio_p25_tx_prepare, radio_p25_tx_go, radio_p25_tx_stop, radio_p25_tx_abort,
 	radio_p25_tx_state, radio_p25_tx_clear, p25_tx_failed,
+#if CONFIG_P25_AES
+	p25_aes_deny,
+#else
+	NULL,
+#endif
 };
 
 #ifndef HAL_VOCODER_LEND_BYTES

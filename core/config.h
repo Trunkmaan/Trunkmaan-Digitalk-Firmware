@@ -362,6 +362,10 @@
 #ifndef CONFIG_P25
 #define CONFIG_P25			0
 #endif
+// AES-256 voice encryption on P25 conventional channels (core/p25/p25_aes.c, docs/spec/p25-aes.md)
+#ifndef CONFIG_P25_AES
+#define CONFIG_P25_AES			0
+#endif
 // NXDN conventional voice (core/nxdn, docs/spec/nxdn.md). AIR is on with any air-framed mode
 #ifndef CONFIG_NXDN
 #define CONFIG_NXDN			0
@@ -634,6 +638,9 @@
 #endif
 #if CONFIG_P25_TRUNK && !CONFIG_P25
 #error "CONFIG_P25_TRUNK needs CONFIG_P25"
+#endif
+#if CONFIG_P25_AES && !CONFIG_P25
+#error "CONFIG_P25_AES needs CONFIG_P25"
 #endif
 #if CONFIG_P25_PHASE2 && !(CONFIG_P25_TRUNK && CONFIG_DMR)
 #error "CONFIG_P25_PHASE2 needs CONFIG_P25_TRUNK and CONFIG_DMR (its voice is the DMR vocoder's)"

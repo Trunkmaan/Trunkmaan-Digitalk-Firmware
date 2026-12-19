@@ -252,8 +252,8 @@ APP_SRC += core/dmr/dmrAes.c
 else
 APP_SRC := $(filter-out core/radio/radio_aes.c,$(APP_SRC))
 endif
-# The AES-256 block cipher, shared by the voice encryption of DMR and NXDN
-ifneq ($(filter y,$(CONFIG_DMR_AES) $(CONFIG_NXDN_AES)),)
+# The AES-256 block cipher, shared by the voice encryption of DMR, P25 and NXDN
+ifneq ($(filter y,$(CONFIG_DMR_AES) $(CONFIG_P25_AES) $(CONFIG_NXDN_AES)),)
 APP_SRC += core/crypto/aes256.c
 endif
 # DMR data (SMS, ARS, LRRP, CSBK signaling)

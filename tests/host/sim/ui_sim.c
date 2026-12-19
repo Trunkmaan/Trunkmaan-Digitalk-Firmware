@@ -2813,6 +2813,28 @@ bool ui_svc_nxdn_aes_key_next(uint8_t *system, uint8_t *id)
 }
 #endif
 
+#if CONFIG_P25_AES
+static bool sim_p25_aes;	// p25aes
+
+// The P25 AES keys as p25_codeplug.c steps them: system 3 (index 2), key IDs 0x10 and 0x1234
+static const uint16_t sim_p25_kids[] = { 0x10, 0x1234 };
+uint8_t ui_svc_p25_aes_keys(void)
+{
+	return sim_p25_aes ? 2u : 0u;
+}
+
+bool ui_svc_p25_aes_key_next(uint8_t *system, uint16_t *kid)
+{
+	for (unsigned i = 0; sim_p25_aes && i < 2; i++)
+		if (*system == CODEPLUG_SYSTEM_NONE || *system < 2 || (*system == 2 && *kid < sim_p25_kids[i])) {
+			*system = 2;
+			*kid = sim_p25_kids[i];
+			return true;
+		}
+	return false;
+}
+#endif
+
 void sim_reset(const sim_geom_t *g, sim_map_t map)
 {
 	emergency_on = false;
@@ -2858,6 +2880,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #endif
 #if CONFIG_NXDN_AES
 	sim_nxdn_aes = false;
+#endif
+#if CONFIG_P25_AES
+	sim_p25_aes = false;
 #endif
 #if CONFIG_SATELLITE_TLE
 	sim_satellite_predicting = false;
@@ -4039,6 +4064,12 @@ static bool run_token(char *t, char *err, size_t len)
 #if CONFIG_NXDN_AES
 	if (strcmp(t, "nxdnaes") == 0) {
 		sim_nxdn_aes = true;
+		return true;
+	}
+#endif
+#if CONFIG_P25_AES
+	if (strcmp(t, "p25aes") == 0) {
+		sim_p25_aes = true;
 		return true;
 	}
 #endif

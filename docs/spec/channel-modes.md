@@ -156,7 +156,7 @@ Ids are only appended and never reused. A kind and a system type that belong tog
 | System type | Name | Short | Built when | Spec |
 |---|---|---|---|---|
 | 1 | DMR Tier III system | T3 | `CONFIG_DMR_TRUNK` | [dmr-trunking-codeplug.md](dmr-trunking-codeplug.md) |
-| 2 | Reserved: P25 conventional system (identity and keys) | | | |
+| 2 | P25 conventional system: AES keys | P25 | `CONFIG_P25` and a board whose air interface receives P25 (`radio_p25_fits`); its keys are used with `CONFIG_P25_AES` | [p25-codeplug.md](p25-codeplug.md) |
 | 3 | P25 trunked system | P25T | `CONFIG_P25_TRUNK` | [p25-codeplug.md](p25-codeplug.md) |
 | 4 | NXDN conventional system | NXDN | `CONFIG_NXDN` | [nxdn-codeplug.md](nxdn-codeplug.md) |
 | 5 | Conventional DMR AES-256 | AES | `CONFIG_DMR_AES` | See below |
@@ -250,7 +250,9 @@ build, scan and dual watch skip it, roaming doesn't take it as a repeater and it
 holds plain FM and DMR only). Its mode word is the kind's short name (`?` for an unknown id), and Home says the mode
 is not in this build. A built kind's mode module takes the channel instead. The screens show the DMR AES kind as
 `DMR AES` beside NXDN AES, and as `D-AES` where the status strip's icons leave about five characters (the strip, the
-home info line, the mode tile, the channel list); its token in files stays `AES`.
+home info line, the mode tile, the channel list); its token in files stays `AES`. A P25 or NXDN channel that sends AES
+shows the same way, as `P-AES` or `N-AES` on the status strip and in the channel list, and as `P25 AES` or `NXDN AES`
+on its Mode row ([p25-aes.md](p25-aes.md) 5, [nxdn.md](nxdn.md) 6.5).
 
 The firmware applies tags when it reads a channel (`codeplug_channel`), so every caller sees the kind. A codeplug with
 no tag pays one walk of the tag range per change of the area.

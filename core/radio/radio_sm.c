@@ -44,6 +44,7 @@
 #if CONFIG_P25
 #include "radio/radio_p25.h"	// P25 conventional (docs/spec/p25.md 7)
 #endif
+#include "radio/radio_air_aes.h"	// NXDN AES and P25 AES: their IV source
 #if CONFIG_IMBE
 #include "imbe/imbeVoice.h"	// full-rate voice (P25, YSF's VW)
 #endif
@@ -1516,8 +1517,8 @@ static void vfo_copy(radio_sm_t *sm, uint32_t now_ms)
 	v->rx_hz = c->rx_hz;
 	v->tx_hz = c->tx_hz != 0 && !c->dmo ? c->tx_hz : c->rx_hz;
 	v->mode = c->mode;
-	// A plain channel's NXDN AES stays NXDN AES: the VFO never turns it into clear NXDN
-	channel_set_aes_ref(v, c->mode == RADIO_MODE_NXDN && channel_aes_ref(c) != 0 ? 1u : 0u);
+	// A plain channel's NXDN AES or P25 AES stays so: the VFO never turns it into clear voice
+	channel_set_aes_ref(v, RADIO_MODE_AES_BUILT(c->mode) && channel_aes_ref(c) != 0 ? 1u : 0u);
 	v->bw = c->bw;
 	v->power = sm->temp_power ? sm->view.power : c->power;
 	if (c->mode == RADIO_MODE_DMR) {
@@ -7238,6 +7239,12 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
 		deny(sm, TXDENY_AIR_NO_TX);	// the provider receives this profile only
 		return;
 	}
+	// An AES channel without its key, or before this power-up's epoch is saved: the reason, as DMR AES gives it
+	uint8_t why = o->aes_deny != NULL ? o->aes_deny() : (uint8_t)TXDENY_NONE;
+	if (why != TXDENY_NONE) {
+		deny(sm, why);
+		return;
+	}
 	if (board.modem_version_unsupported != NULL && board.modem_version_unsupported()) {
 		deny(sm, TXDENY_MODEM_VERSION);
 		return;
@@ -8451,7 +8458,7 @@ static void restore_vfo(radio_sm_t *sm, const settings_t *st, uint8_t idx)
 		sm->view.vfo_drop = (uint8_t)(v.mode + 1u);	// the debug link's vfo_drop: why the VFO came back changed
 	}
 	// NXDN AES where the build has it: a build without it brings the VFO back in plain NXDN, which it can't encrypt
-	channel_set_aes_ref(&sm->vfo_ch, CONFIG_NXDN_AES && sm->vfo_ch.mode == RADIO_MODE_NXDN && v.nxdn_aes ? 1u : 0u);
+	channel_set_aes_ref(&sm->vfo_ch, RADIO_MODE_AES_BUILT(sm->vfo_ch.mode) && v.nxdn_aes ? 1u : 0u);
 	sm->vfo_ch.bw = v.bw == RADIO_BW_25K ? RADIO_BW_25K : RADIO_BW_12K5;
 	sm->vfo_ch.power = v.power < board.power_count ? v.power : CODEPLUG_POWER_DEFAULT;
 	sm->vfo_ch.color_code = v.cc <= 15 ? v.cc : 1;
@@ -8484,7 +8491,7 @@ static void persist_vfo(const radio_sm_t *sm, settings_t *st, uint8_t idx)
 			st->vfo2_tx_tone = v->tx_tone.value;
 			st->vfo2_sfr = v->sfr_a;
 			st->vfo_nxdn_aes = (uint8_t)((st->vfo_nxdn_aes & ~SETTINGS_VFO2_NXDN_AES) |
-						     (v->mode == RADIO_MODE_NXDN && channel_aes_ref(v) ? SETTINGS_VFO2_NXDN_AES : 0u));
+						     (RADIO_MODE_AES_BUILT(v->mode) && channel_aes_ref(v) ? SETTINGS_VFO2_NXDN_AES : 0u));
 		}
 #if CONFIG_VFO && CONFIG_DMR
 		st->vfo2_talk = sm->vfo_talk_id | (sm->vfo_talk_private ? 0x80000000u : 0);
@@ -8505,7 +8512,7 @@ static void persist_vfo(const radio_sm_t *sm, settings_t *st, uint8_t idx)
 		st->vfo_tx_tone = v->tx_tone.value;
 		st->vfo_sfr = v->sfr_a;
 		st->vfo_nxdn_aes = (uint8_t)((st->vfo_nxdn_aes & ~SETTINGS_VFO_NXDN_AES) |
-					     (v->mode == RADIO_MODE_NXDN && channel_aes_ref(v) ? SETTINGS_VFO_NXDN_AES : 0u));
+					     (RADIO_MODE_AES_BUILT(v->mode) && channel_aes_ref(v) ? SETTINGS_VFO_NXDN_AES : 0u));
 	}
 #if CONFIG_VFO && CONFIG_DMR
 	settings_set_vfo_talk(st, sm->vfo_talk_id, sm->vfo_talk_private);
@@ -9926,7 +9933,7 @@ static bool mode_allowed(const radio_sm_t *sm, int32_t arg)
 	if (sm->view.ch.kind != CODEPLUG_KIND_NONE || (mode == sm->view.ch.mode && aes == (channel_aes_ref(&sm->view.ch) != 0))) {
 		return false;
 	}
-	if (aes && (mode != RADIO_MODE_NXDN || !CONFIG_NXDN_AES)) {
+	if (aes && !RADIO_MODE_AES_BUILT(mode)) {
 		return false;
 	}
 	switch (mode) {
@@ -9951,7 +9958,8 @@ static void mode_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint
 		return;
 	}
 	sm->view.ch.mode = (uint8_t)(req->arg & ~(int32_t)RADIO_MODE_AES);
-	// NXDN AES on a plain channel or the VFO: aes_ref says it (radio_nxdn.c), 0 in every other mode
+	// NXDN AES or P25 AES on a plain channel or the VFO: aes_ref says it (radio_nxdn.c, radio_p25.c), 0 in every other
+	// mode
 	channel_set_aes_ref(&sm->view.ch, (req->arg & RADIO_MODE_AES) != 0 ? 1u : 0u);
 	if (sm->view.ch.mode == RADIO_MODE_DMR && sm->view.ch.timeslot != 2) {
 		sm->view.ch.timeslot = 1;
@@ -9968,6 +9976,11 @@ static void mode_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint
 	// NXDN to NXDN AES and back is the same mode: a running engine takes the cipher now
 	if (sm->view.ch.mode == RADIO_MODE_NXDN && radio_nxdn_running()) {
 		radio_nxdn_apply(&sm->view.ch, air_number(sm));
+	}
+#endif
+#if CONFIG_P25_AES
+	if (sm->view.ch.mode == RADIO_MODE_P25 && radio_p25_running()) {
+		radio_p25_apply(&sm->view.ch, air_number(sm), p25_own_id(sm));
 	}
 #endif
 }
@@ -10857,9 +10870,17 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	if (!sm->ptt && sm->view.state != RS_TX && !dmr_tx_phase(dmr_call_view()->phase))
 		radio_aes_poll(&sm->view.ch, sm->own_id, now_ms);
 #endif
+#if CONFIG_NXDN_AES || CONFIG_P25_AES
+	if (!sm->ptt && sm->view.state != RS_TX) {
+		bool aes = false;	// a channel that sends NXDN AES or P25 AES is up
 #if CONFIG_NXDN_AES
-	if (!sm->ptt && sm->view.state != RS_TX)
-		radio_nxdn_aes_poll(now_ms);
+		aes = aes || radio_nxdn_aes_wanted();
+#endif
+#if CONFIG_P25_AES
+		aes = aes || radio_p25_aes_wanted();
+#endif
+		radio_air_aes_poll(now_ms, aes);
+	}
 #endif
 #if CONFIG_BEEP
 	bool shared = voice_streaming();

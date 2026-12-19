@@ -306,6 +306,12 @@ static const char *mode_word(const radio_view_t *v)
 	if (aes) {
 		return ui_mode_short_aes(RADIO_MODE_NXDN, true);
 	}
+#if CONFIG_P25_AES
+	// P25 AES the same way (a stored P25 channel's mode is the stand-in's: its kind says P25)
+	if ((v->ch.mode == RADIO_MODE_P25 || v->ch.kind == CODEPLUG_KIND_P25) && (v->ch.aes_ref != 0 || v->p25.tx_aes)) {
+		return ui_mode_short_aes(RADIO_MODE_P25, true);
+	}
+#endif
 	if (v->ch.kind != CODEPLUG_KIND_NONE) {
 		return ui_kind_short(v->ch.kind);
 	}

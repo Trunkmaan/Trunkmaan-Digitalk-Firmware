@@ -1036,7 +1036,7 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, bt_off), 406 },
 		{ offsetof(settings_t, vfo_nxdn_aes), 407 },
 		{ offsetof(settings_t, aes_mi_res), 408 },
-		{ offsetof(settings_t, nxdn_aes_epoch), 412 },
+		{ offsetof(settings_t, air_aes_epoch), 412 },
 	};
 	CHECK(sizeof(settings_t) == 416);
 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {

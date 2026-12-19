@@ -340,7 +340,7 @@ export function channelForm(m, t, { features = null } = {}) {
 				else Object.assign(params, { txKeyId: id }, mod.txKeyParams?.(r, id));
 				r.params = params;
 			},
-			help: t("editor.nxdn.tx_key_help"),
+			help: t(mod.txKeyHelp ?? "editor.nxdn.tx_key_help"),
 		}));
 		for (const flag of Object.keys(mod.flags ?? {})) kindFields.push({ ...chk(`k${k.id}.${flag}`, `editor.modes.flag.${flag}`), get: (r) => r[flag], set: (r, v) => on(r) && (r[flag] = !!v), show: on });
 		if (mod.fallback) {
