@@ -9,15 +9,6 @@ static uint64_t lfsr_step(uint64_t seed)
 	return (seed << 1) | (feedback & 1u);
 }
 
-// One step undone: the bit a step brought in (bit 0) is the sum of the taps, so the bit it shifted out (the old bit
-// 63) is that bit plus the other five taps, read from the register shifted back
-static uint64_t lfsr_unstep(uint64_t seed)
-{
-	uint64_t old = seed >> 1;
-	uint64_t out = (seed ^ (old >> 61) ^ (old >> 45) ^ (old >> 37) ^ (old >> 26) ^ (old >> 14)) & 1u;
-	return old | (out << 63);
-}
-
 uint64_t aes_iv64_next_seed(uint64_t seed)
 {
 	for (unsigned bit = 0; bit < 64; bit++)
@@ -27,8 +18,13 @@ uint64_t aes_iv64_next_seed(uint64_t seed)
 
 uint64_t aes_iv64_prev_seed(uint64_t seed)
 {
-	for (unsigned bit = 0; bit < 64; bit++)
-		seed = lfsr_unstep(seed);
+	for (unsigned bit = 0; bit < 64; bit++) {
+		// Undo the shift and recover the shifted-out bit from the feedback and the other taps.
+		uint64_t previous = seed >> 1;
+		uint64_t high = (seed ^ (previous >> 61) ^ (previous >> 45) ^
+				 (previous >> 37) ^ (previous >> 26) ^ (previous >> 14)) & 1u;
+		seed = previous | (high << 63);
+	}
 	return seed;
 }
 

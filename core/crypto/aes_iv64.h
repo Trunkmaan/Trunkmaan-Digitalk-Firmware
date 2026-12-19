@@ -10,8 +10,7 @@
 #define AES_IV64_RESERVATION_STEPS 1024u
 
 uint64_t aes_iv64_next_seed(uint64_t seed);
-// The seed before this one (64 shifts back): a P25 receiver that joins at an LDU2 gets the next superframe's MI
-// there, and this gives the current one
+// Recover the current seed from the next one advertised to a late-joining P25 receiver.
 uint64_t aes_iv64_prev_seed(uint64_t seed);
 uint64_t aes_iv64_next_reservation(uint64_t seed);
 
