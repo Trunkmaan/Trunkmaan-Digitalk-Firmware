@@ -45,6 +45,8 @@ function tgRange(c, problem) {
 export const ALG_CLEAR = 0x80, ALG_AES = 0x84, LC_PROTECT = 0x01;
 const CONV_LEN = 5, CONV_KEY_LEN = 9, AES_KEY_BYTES = 32;
 export const KID_MAX = 0xFFFF;
+// Key IDs in hex, as keyloaders show them
+export const kidText = (v) => v.toString(16).toUpperCase().padStart(4, "0");
 
 export function decodeConv(b) {
 	const sq = u8(b, 0) & 3;
@@ -101,7 +103,7 @@ export const p25Kind = {
 	},
 	// a key picked on a channel that had none: the IDs encrypted too, as on the radio
 	txKeyParams: (c) => (c.params?.encryptIds == null ? { encryptIds: true } : {}),
-	txKeyLabel: (c, id, t) => t("editor.p25.key_aes", { id }),
+	txKeyLabel: (c, id, t) => t("editor.p25.key_aes", { id: kidText(id) }),
 	txKeyHelp: "editor.p25.tx_key_help",
 	// in the params only when set: the AES key the channel transmits with
 	optionalParams: ["txKeyId"],
@@ -168,7 +170,7 @@ export const p25ConvSystem = {
 		max: 64,
 		labels: { title: "editor.aes.keys", add: "editor.aes.add", show: "editor.aes.show_keys" },
 		columns: [
-			{ key: "id", label: "editor.p25.key_id", type: "int", min: 0, max: KID_MAX },
+			{ key: "id", label: "editor.p25.key_id", type: "hex", min: 0, max: KID_MAX, digits: 4, format: kidText },
 			{ key: "key", label: "editor.aes.key", type: "hexbytes", bytes: AES_KEY_BYTES, secret: true,
 				generate: () => randomAesKey() },
 		],
