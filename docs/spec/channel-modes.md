@@ -250,7 +250,9 @@ build, scan and dual watch skip it, roaming doesn't take it as a repeater and it
 holds plain FM and DMR only). Its mode word is the kind's short name (`?` for an unknown id), and Home says the mode
 is not in this build. A built kind's mode module takes the channel instead. The screens show the DMR AES kind as
 `DMR AES` beside NXDN AES, and as `D-AES` where the status strip's icons leave about five characters (the strip, the
-home info line, the mode tile, the channel list); its token in files stays `AES`.
+home info line, the mode tile, the channel list); its token in files stays `AES`. A P25 or NXDN channel that sends AES
+shows the same way, as `P-AES` or `N-AES` on the status strip and in the channel list, and as `P25 AES` or `NXDN AES`
+on its Mode row ([p25-aes.md](p25-aes.md) 5, [nxdn.md](nxdn.md) 6.5).
 
 The firmware applies tags when it reads a channel (`codeplug_channel`), so every caller sees the kind. A codeplug with
 no tag pays one walk of the tag range per change of the area.

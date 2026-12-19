@@ -1389,21 +1389,50 @@ static bool ch_locked(uint16_t num)
 	return false;
 }
 
+// Whether a P25 or NXDN channel sends AES, as its Mode row says (ced_step_of): a plain channel's or the VFO's aes_ref,
+// a stored channel's block (ced_air_read reads the same)
+static bool row_aes(uint16_t num, const channel_t *ch)
+{
+#if CONFIG_P25_AES || CONFIG_NXDN_AES
+	if (ch->kind == CODEPLUG_KIND_NONE)
+		return channel_aes_ref(ch) != 0 && (ced_is_p25(ch) || ced_is_nxdn(ch));
+#endif
+#if CONFIG_P25_AES
+	if (ch->kind == CODEPLUG_KIND_P25) {
+		p25_conv_t c;
+		return p25_conv_params(num, ch, &c) && c.algid == P25_CP_ALG_AES;
+	}
+#endif
+#if CONFIG_NXDN_AES
+	if (ch->kind == CODEPLUG_KIND_NXDN) {
+		static nxdn_conv_cfg_t cfg;	// static: not on the UI task's stack
+		return nxdn_conv_load(num, ch, &cfg) && cfg.conv.tx_cipher == NXDN_CIPHER_AES;
+	}
+#endif
+	(void)num;
+	(void)ch;
+	return false;
+}
+
 // A channel row's value: its RX frequency and what it talks to, the talkgroup on DMR ("TG3113", "ID9991234" for a
-// private contact), on P25 its name and talkgroup ("P25 TG201"), or "FM". The whole name comes first; where both don't
-// fit beside it, the frequency and the bare number (P25: the frequency and "P25"), then the talkgroup alone (text
-// alternates). A trunked channel (dmr-trunking-codeplug.md 4) names its system where the frequency would be. Returns
-// false for a trunked channel whose system isn't set up: the caller dims the row
+// private contact), on P25 its name and talkgroup ("P25 TG201", "P-AES TG201"), or "FM" ("N-AES" for NXDN AES). The
+// whole name comes first; where both don't fit beside it, the frequency and the bare number (P25: the frequency and
+// "P25" or "P-AES"), then the talkgroup alone (text alternates). A trunked channel (dmr-trunking-codeplug.md 4) names
+// its system where the frequency would be. Returns false for a trunked channel whose system isn't set up: the caller
+// dims the row
 static bool sb_channel_row(sbuf_t *b, uint16_t num, const channel_t *ch)
 {
-	char what[16];
+	char what[20];	// up to "P-AES ID16777215"
 	uint8_t mid = 0;	// the middle form: what from here ("TG" left out), or for P25 its kind's name alone
 	sbuf_t wb;
 	sb_init(&wb, what, sizeof what);
-	bool p25 = ced_is_p25(ch);
-	// Another kind (docs/spec/channel-modes.md): its short name. A trunked channel this build runs says its talkgroup
+	bool p25 = ced_is_p25(ch), aes = row_aes(num, ch);
+	const char *p25w = aes ? ui_mode_short_aes(RADIO_MODE_P25, true) : "P25";
+	// Another kind (docs/spec/channel-modes.md): its short name, NXDN AES as N-AES. A trunked channel this build runs
+	// says its talkgroup
 	if (ch->kind != CODEPLUG_KIND_NONE && !p25 && !(CONFIG_DMR_TRUNK && ch->kind == CODEPLUG_KIND_DMR_TRUNK)) {
-		sb_str(&wb, ui_kind_short(ch->kind));
+		sb_str(&wb, aes && ch->kind == CODEPLUG_KIND_NXDN ? ui_mode_short_aes(RADIO_MODE_NXDN, true) :
+			    ui_kind_short(ch->kind));
 	} else
 #if CONFIG_DMR
 	if (p25 || ch->mode == RADIO_MODE_DMR) {
@@ -1411,19 +1440,21 @@ static bool sb_channel_row(sbuf_t *b, uint16_t num, const channel_t *ch)
 		static contact_t c;
 		uint16_t talk = p25 ? ch->contact : codeplug_channel_talk_contact(ch);
 		bool known = talk != 0 && codeplug_contact(talk, &c);
-		if (p25)
-			sb_str(&wb, "P25 ");
+		if (p25) {
+			sb_str(&wb, p25w);
+			sb_chr(&wb, ' ');
+		}
 		sb_str(&wb, known && c.type == CONTACT_PRIVATE ? "ID" : "TG");
 		mid = 2;
 		sb_u32(&wb, known ? c.id : p25 ? 1u : 9u, 1);
 	} else
 #endif
 	if (p25) {
-		sb_str(&wb, "P25");
+		sb_str(&wb, p25w);
 	} else if (ch->kind != CODEPLUG_KIND_NONE) {
 		sb_str(&wb, ui_kind_short(ch->kind));	// another kind (docs/spec/channel-modes.md): its short name
 	} else {
-		sb_str(&wb, ch->mode == RADIO_MODE_FM && radio_am_channel(ch) ? "AM" : ui_mode_name(ch->mode));
+		sb_str(&wb, ch->mode == RADIO_MODE_FM && radio_am_channel(ch) ? "AM" : ui_mode_short_aes(ch->mode, aes));
 	}
 #if CONFIG_DMR_TRUNK
 	bool usable;
@@ -1456,7 +1487,7 @@ static bool sb_channel_row(sbuf_t *b, uint16_t num, const channel_t *ch)
 		sb_freq(b, ch->rx_hz);
 		sb_chr(b, ' ');
 		if (p25)
-			sb_str(b, "P25");
+			sb_str(b, p25w);
 		else
 			sb_str(b, what + mid);
 	}
