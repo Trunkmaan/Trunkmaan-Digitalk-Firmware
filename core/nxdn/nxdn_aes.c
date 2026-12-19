@@ -5,12 +5,12 @@
 #if CONFIG_NXDN_AES
 #include <string.h>
 #include "nxdn/nxdn_aes.h"
-#include "crypto/mi_lfsr.h"
+#include "crypto/aes_iv64.h"
 #include "dmr/ambe/ambeFec.h"
 
 uint64_t nxdn_aes_seed_next(uint64_t seed)
 {
-	return mi_lfsr_next(seed);	// the same register as P25's message indicator (crypto/mi_lfsr.h)
+	return aes_iv64_next_seed(seed);	// the same register as P25's message indicator
 }
 
 static void put64(uint8_t *p, uint64_t v)

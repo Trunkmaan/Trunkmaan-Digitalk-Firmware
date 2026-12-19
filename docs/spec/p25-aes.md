@@ -26,7 +26,7 @@ repository.
 |---|---|
 | Key | 256 bits, picked by the call's 16-bit key ID (KID) in the channel's system |
 | Superframe | Phase 1: an LDU1 and the LDU2 after it (360 ms). Each superframe has its own 64-bit message indicator (MI) |
-| MI sequence | the 64-bit LFSR NXDN AES uses ([nxdn.md](nxdn.md) 5.1, `core/crypto/mi_lfsr.h`); 64 shifts give the next superframe's MI |
+| MI sequence | the 64-bit LFSR NXDN AES uses ([nxdn.md](nxdn.md) 5.1, `core/crypto/aes_iv64.c`); 64 shifts give the next superframe's MI, and 64 back the one before |
 | AES input | 128 bits: the superframe's MI, then the next MI |
 | Keystream | AES-256 in OFB mode from that input. The first output block is discarded; the next 15 blocks give 213 octets (Phase 2: 126) |
 

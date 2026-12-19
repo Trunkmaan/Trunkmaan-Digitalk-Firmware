@@ -6,16 +6,16 @@
 #if CONFIG_P25_AES
 #include <string.h>
 #include "p25/p25_aes.h"
-#include "crypto/mi_lfsr.h"
+#include "crypto/aes_iv64.h"
 
 uint64_t p25_aes_mi_next(uint64_t mi)
 {
-	return mi_lfsr_next(mi);
+	return aes_iv64_next_seed(mi);
 }
 
 uint64_t p25_aes_mi_prev(uint64_t mi)
 {
-	return mi_lfsr_prev(mi);
+	return aes_iv64_prev_seed(mi);
 }
 
 static void put64(uint8_t *p, uint64_t v)

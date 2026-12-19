@@ -256,6 +256,10 @@ endif
 ifneq ($(filter y,$(CONFIG_DMR_AES) $(CONFIG_P25_AES) $(CONFIG_NXDN_AES)),)
 APP_SRC += core/crypto/aes256.c
 endif
+# The 64-bit IV sequence of P25 and NXDN AES
+ifneq ($(filter y,$(CONFIG_P25_AES) $(CONFIG_NXDN_AES)),)
+APP_SRC += core/crypto/aes_iv64.c
+endif
 # DMR data (SMS, ARS, LRRP, CSBK signaling)
 ifeq ($(CONFIG_DMR_DATA_CORE),y)
 APP_SRC += core/dmr/dmrData.c core/dmr/dmrDataService.c core/dmr/dmrLrrp.c

@@ -6,7 +6,7 @@
  *
  * Each superframe (Phase 1: LDU1 and LDU2, 360 ms; Phase 2: 18 voice frames, 360 ms) is encrypted from its own
  * 64-bit message indicator (MI). The header carries the first one; each LDU2 (Phase 2: the encryption sync of the
- * voice bursts) carries the next superframe's, which is the MI LFSR 64 shifts on (crypto/mi_lfsr.h). The 128-bit
+ * voice bursts) carries the next superframe's, which is the MI LFSR 64 shifts on (crypto/aes_iv64.h). The 128-bit
  * AES input is the MI followed by the next MI; AES-256 in OFB mode from it gives the keystream, whose first block is
  * discarded. The rest is XORed octet by octet onto the superframe's plain text in a fixed order (p25_aes_*_octet).
  *
