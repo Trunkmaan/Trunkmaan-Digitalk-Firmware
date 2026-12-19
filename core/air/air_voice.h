@@ -13,6 +13,9 @@
 #include "air_session.h"
 
 #define AIR_VOICE_FRAME_MAX	11	// the largest voice frame a protocol hands on (the full-rate vocoder's 88 bits)
+// Encoded frames the encoder may hold when PTT is let go, all of them sent before the end: the MCU vocoder's queue
+// (AMBE_VOICE_QUEUE, 160 ms) or YSF VW's (IMBE_VOICE_TX_QUEUE, 320 ms: its header leads the voice by 260 ms)
+#define AIR_VOICE_TAIL_FRAMES	16
 
 // The protocol's engine as tx_fill drives it. Its air_voice_t is the engine's first member, so eng (the engine) and
 // the air_voice_t are one address; tx: its transmit call layer state. A const table: nothing of it costs RAM
@@ -41,8 +44,10 @@ typedef struct {
 typedef struct {
 	air_session_t session;
 	const air_voice_tx_ops_t *txo;
-	volatile bool tx_stop;			// the radio core let go: end at the next frame boundary
+	volatile bool tx_stop;			// the radio core let go: what the encoder held goes out, then the end
 	bool tx_ended;				// ... and the call layer knows
+	uint8_t tail_n, tail_at;		// the frames the encoder held at the release, and how many went out
+	uint8_t tail[AIR_VOICE_TAIL_FRAMES][AIR_VOICE_FRAME_MAX];
 	bool played;				// the call in hand passes the protocol's squelch
 	volatile bool recheck;			// the protocol's settings changed what passes it
 	volatile uint8_t seq;			// odd while the provider's task writes view

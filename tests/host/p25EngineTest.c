@@ -192,6 +192,9 @@ static void begin(uint8_t i, const p25_engine_cfg_t *cfg, const p25_engine_hooks
 	CHECK(p25_engine_begin(&r[i].e, i ? &air1 : &air0, cfg, h, &r[i]), "radio %u begins", i);
 }
 
+// Frames the encoder made in the period PTT is let go, not taken yet; and the frames it makes in the period after
+static uint8_t held_at_release, made_after_release;
+
 // Radio 0 transmits: `steps` chunk periods with the key down (the encoder makes 3 frames per 2 periods, none
 // during the periods stall_from..stall_to), then lets go and runs until the air is quiet. Returns the periods it took
 static uint16_t over(uint16_t steps, uint16_t stall_from, uint16_t stall_to)
@@ -203,8 +206,12 @@ static uint16_t over(uint16_t steps, uint16_t stall_from, uint16_t stall_to)
 	prov[0].keyed = true;		// hal_radio_t.tx()
 	CHECK(p25_engine_tx_go(&r[0].e), "go");
 	for (; n < 400; n++) {
-		if (n == steps)
+		if (n == steps) {
+			encode(&r[0], held_at_release);
 			p25_engine_tx_stop(&r[0].e);
+		}
+		if (n == steps + 1)
+			encode(&r[0], made_after_release);
 		if (n < steps && !(n >= stall_from && n < stall_to))
 			encode(&r[0], (uint8_t)(1 + (n & 1)));
 		step(0);
@@ -269,6 +276,26 @@ static void testCall(void)
 	p25_engine_view(&r[0].e, &v);
 	CHECK(prov[0].underruns == 0 && v.tx_filler >= 10 && v.tx_filler <= 20, "stall: underruns %u filler %u", prov[0].underruns, v.tx_filler);
 	CHECK(r[1].starts == 1 && r[1].ends == 1 && r[0].enc_taken == r[0].enc_made, "stall: starts %u ends %u", r[1].starts, r[1].ends);
+
+	// Let go with frames the encoder holds (said before the release): they go out before the end, in order, as on
+	// DMR. The ones it makes after the release don't
+	r[1].starts = r[1].ends = 0;
+	r[1].nvoice = 0;
+	r[0].enc_made = r[0].enc_taken = 0;
+	held_at_release = 6;
+	made_after_release = 3;
+	over(40, 0, 0);
+	held_at_release = made_after_release = 0;
+	bad = 0;
+	n = 0;	// encoded frames heard
+	for (uint16_t i = 0; i < r[1].nvoice; i++) {
+		if (!memcmp(r[1].voice[i], silence, P25_IMBE_BYTES))
+			continue;
+		if (n >= r[0].enc_made || memcmp(r[1].voice[i], r[0].enc[n++], P25_IMBE_BYTES))
+			bad++;
+	}
+	CHECK(r[1].starts == 1 && r[1].ends == 1 && bad == 0 && r[0].enc_taken == r[0].enc_made - 3 && n == r[0].enc_taken,
+	      "release: made %u taken %u heard %u, %u wrong", r[0].enc_made, r[0].enc_taken, n, bad);
 
 	// The other way, with no encoder at all: a call of silence frames
 	p25_engine_end(&r[1].e);

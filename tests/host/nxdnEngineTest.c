@@ -234,6 +234,9 @@ static void steps(uint16_t n)
 	}
 }
 
+// Frames the encoder made in the period PTT is let go, not taken yet; and the frames it makes in the period after
+static uint8_t held_at_release, made_after_release;
+
 // Radio 0 transmits: `n` chunk periods with the key down (the encoder makes 3 frames per 2 periods, none during
 // stall_from..stall_to), then lets go and runs until the air is quiet. Returns the periods it took
 static uint16_t over(uint16_t n_key, uint16_t stall_from, uint16_t stall_to)
@@ -245,8 +248,12 @@ static uint16_t over(uint16_t n_key, uint16_t stall_from, uint16_t stall_to)
 	prov[0].keyed = true;
 	CHECK(nxdn_engine_tx_go(&r[0].e), "go");
 	for (; n < 600; n++) {
-		if (n == n_key)
+		if (n == n_key) {
+			encode(&r[0], held_at_release);
 			nxdn_engine_tx_stop(&r[0].e);
+		}
+		if (n == n_key + 1)
+			encode(&r[0], made_after_release);
 		if (n < n_key && !(n >= stall_from && n < stall_to))
 			encode(&r[0], (uint8_t)(1 + (n & 1)));
 		steps(1);
@@ -526,6 +533,24 @@ static void testCall(bool rate9600)
 	      prov[0].underruns, v.tx_filler);
 	CHECK(r[1].starts == 1 && r[1].ends == 1 && check_order(&r[1], &r[0], &first) == 0, "%s: stall: starts %u ends %u", name,
 	      r[1].starts, r[1].ends);
+
+	// Let go with frames the encoder holds (said before the release): they go out before the end, in order, as on
+	// DMR. The ones it makes after the release don't
+	r[1].starts = r[1].ends = 0;
+	r[1].nvoice = 0;
+	r[0].enc_made = r[0].enc_taken = 0;
+	held_at_release = 6;
+	made_after_release = 3;
+	over(40, 0, 0);
+	held_at_release = made_after_release = 0;
+	bad = check_order(&r[1], &r[0], &first);
+	n = 0;	// encoded frames heard
+	for (uint16_t i = 0; i < r[1].nvoice; i++)
+		if (memcmp(r[1].voice[i], cfg.silence, NXDN_EHR_BYTES))
+			n++;
+	CHECK(r[1].starts == 1 && r[1].ends == 1 && bad == 0 && first == 0 && r[0].enc_taken == r[0].enc_made - 3 &&
+	      n == r[0].enc_taken, "%s: release: made %u taken %u heard %u, %u wrong", name, r[0].enc_made, r[0].enc_taken, n,
+	      bad);
 
 	// Late entry: radio 1 opens its session 1 s into the over. Its voice starts at a superframe's end, in order (the
 	// queue's lead of about 90 ms puts the frame on air at 990 ms a few frames back)

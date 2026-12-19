@@ -80,6 +80,10 @@ typedef struct {
 	uint32_t tx_filler;	// silence frames sent because the encoder had none ready
 } p25_engine_view_t;
 
+// Encoded frames the voice source may hold when PTT is let go, all of them sent before the end (radio_p25.c holds 8:
+// 160 ms)
+#define P25_ENGINE_TAIL_FRAMES	8
+
 typedef struct {
 	air_session_t session;
 	p25_call_rx_t rx;
@@ -87,8 +91,10 @@ typedef struct {
 	p25_engine_cfg_t cfg;
 	p25_engine_hooks_t hooks;
 	void *ctx;
-	volatile bool tx_stop;		// the radio core let go: end at the next unit boundary
+	volatile bool tx_stop;		// the radio core let go: what the source held goes out, then the end
 	bool tx_ended;			// ... and the call layer knows
+	uint8_t tail_n, tail_at;	// the frames the source held at the release, and how many went out
+	uint8_t tail[P25_ENGINE_TAIL_FRAMES][P25_IMBE_BYTES];
 	bool played;			// the call in hand passes the squelch
 	volatile bool recheck;		// p25_engine_set changed what passes it
 	volatile uint8_t seq;		// odd while the provider's task writes view

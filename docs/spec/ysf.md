@@ -332,7 +332,8 @@ matrix](../feature-matrix.md). On a board whose vocoder has no `lend` a VW call 
 and PTT sends it.
 
 A VW transmission has 260 ms of air (preamble, header, CSD3) ahead of its first voice, so the encoder's queue holds
-320 ms; what is still queued when PTT is released isn't sent.
+320 ms. What it holds when PTT is released goes out before the end, in VW and DN alike (`AIR_VOICE_TAIL_FRAMES`,
+`core/air/air_voice.c`).
 
 ### 5.6 Positions in DN calls
 

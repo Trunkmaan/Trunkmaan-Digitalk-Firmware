@@ -146,8 +146,9 @@ Transmit (TS 1-B 4.1.3): preamble, a header frame (SACCH IDLE, VCALL in both FAC
 part 1/4 to 4/4, four VCH), and a release frame (SACCH IDLE, TX_REL in both FACCH1). Frames go out symbol by symbol:
 a voice frame's FSW, LICH, SACCH and first VCH leave with its first voice frame, each later voice frame releases the
 next 36 symbols. At 9600 bit/s every second frame is a FACCH1 frame (TS 1-B 4.1.2.1). When the key is let go, the
-frame in hand is filled with silence; a frame with nothing on air yet is dropped and the release frame follows the
-one before. The direction bit is inbound (table 5.2-2).
+frames the encoder holds go out first (speech from before the release, as on DMR; none made after it), then the frame
+in hand is filled with silence; a frame with nothing on air yet is dropped and the release frame follows the one
+before. The direction bit is inbound (table 5.2-2).
 
 ## 5. Voice
 
@@ -323,7 +324,7 @@ judged again at its next voice frame.
 
 Transmit follows p25.md 6: prepare (preamble and header queued), the radio core keys, go, voice pulled as the queue
 drains (a frame not ready is waited for while the queue holds more than the provider's lead plus a chunk, then
-silence goes), stop (the frame on air finished, the release frame), `AIR_TX_DONE`, clear.
+silence goes), stop (the frames the encoder holds, the frame on air finished, the release frame), `AIR_TX_DONE`, clear.
 
 Memory on Cortex-M4 (`-Os`):
 

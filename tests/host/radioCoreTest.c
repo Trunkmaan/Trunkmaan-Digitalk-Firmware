@@ -10166,11 +10166,15 @@ static void nf_voice(const uint8_t ehr[NXDN_EHR_BYTES], void *ctx)
 	}
 }
 static void nf_end(void *ctx) { (void)ctx; nfar_heard.ends++; }
+// The far radio's encoder makes a frame whenever one is asked for, so it holds none when PTT is let go: nothing is
+// left to send after the release (air_voice.c, the tail)
 static bool nf_tx(uint8_t ehr[NXDN_EHR_BYTES], void *ctx)
 {
 	uint8_t bits[VOCODER_BITS];
 
 	(void)ctx;
+	if (nfar.av.tx_stop)
+		return false;
 	made_up_bits(nfar_next++, bits);
 	ambeFecEncode(bits, ehr);
 	return true;
@@ -11704,11 +11708,14 @@ static ysf_engine_t yfar;
 static bool yfar_running, yfar_tx, yfar_vw;
 static uint8_t yfar_next;
 
+// As nf_tx: made on demand, none held at the release
 static bool yf_tx(uint8_t *v, void *ctx)
 {
 	uint8_t bits[VOCODER_BITS];
 
 	(void)ctx;
+	if (yfar.av.tx_stop)
+		return false;
 	if (yfar.cfg.tx.vw) {
 		// A voiced full-rate frame (pitch code 60), the rest varied
 		for (uint8_t i = 0; i < YSF_VW_BYTES; i++)

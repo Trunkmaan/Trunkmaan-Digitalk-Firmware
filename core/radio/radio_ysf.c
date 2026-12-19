@@ -27,6 +27,8 @@
 #include "aprs/aprs.h"
 #endif
 
+_Static_assert(IMBE_VOICE_TX_QUEUE <= AIR_VOICE_TAIL_FRAMES, "every VW frame held at a PTT release goes out");
+
 // The voice frame YSF hands on is the one the DMR side's voice path takes and gives (ysf.h)
 _Static_assert(YSF_VOICE_BYTES == DMR_AMBE_FRAME_BYTES, "one voice frame size");
 _Static_assert(YSF_VW_BYTES == IMBE_BYTES && FEC_IMBE_ERRS(11, 2, 1) == IMBE_ERRS(11, 2, 1), "one full-rate frame and error byte");

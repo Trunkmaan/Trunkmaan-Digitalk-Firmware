@@ -85,8 +85,19 @@ static void tx_fill(void *ctx)
 			return;
 		}
 		if (v->tx_stop && !v->tx_ended) {
+			// What the encoder holds now was said before the release: it goes out, then the end (silence to
+			// the frame's boundary). Nothing it makes later does. As DMR does (dmr_call.c, tx_stop)
 			v->tx_ended = true;
-			o->end(tx, o->silence(v));
+			v->tail_n = v->tail_at = 0;
+			while (v->tail_n < AIR_VOICE_TAIL_FRAMES && o->next(v, v->tail[v->tail_n]) > 0)
+				v->tail_n++;
+			if (!v->tail_n)
+				o->end(tx, o->silence(v));
+			continue;
+		}
+		if (!n && v->tx_ended && v->tail_at < v->tail_n) {
+			if (!o->voice(tx, v->tail[v->tail_at++]) || v->tail_at == v->tail_n)
+				o->end(tx, o->silence(v));	// (a frame refused: the call ends there)
 			continue;
 		}
 		if (!n) {
@@ -149,6 +160,7 @@ bool air_voice_tx_begin(air_voice_t *v)
 	if (air_session_tx_state(&v->session) != AIR_TX_IDLE)
 		return false;
 	v->tx_stop = v->tx_ended = false;
+	v->tail_n = v->tail_at = 0;
 	return true;
 }
 

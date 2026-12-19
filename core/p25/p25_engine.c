@@ -204,8 +204,21 @@ static void tx_fill(void *ctx)
 			return;
 		}
 		if (e->tx_stop && !e->tx_ended) {
+			// What the source holds now was said before the release: it goes out, then the end (silence to the
+			// LDU's end). Nothing it makes later does. As DMR does (dmr_call.c, tx_stop)
 			e->tx_ended = true;
-			p25_call_tx_end(&e->tx, e->cfg.silence);
+			e->tail_n = e->tail_at = 0;
+			while (e->hooks.tx_voice && e->tail_n < P25_ENGINE_TAIL_FRAMES &&
+			       e->hooks.tx_voice(e->tail[e->tail_n], e->ctx))
+				e->tail_n++;
+			if (!e->tail_n)
+				p25_call_tx_end(&e->tx, e->cfg.silence);
+			continue;
+		}
+		if (!n && e->tx_ended && e->tail_at < e->tail_n) {
+			p25_call_tx_voice(&e->tx, e->tail[e->tail_at++]);
+			if (e->tail_at == e->tail_n)
+				p25_call_tx_end(&e->tx, e->cfg.silence);
 			continue;
 		}
 		if (!n) {
@@ -311,6 +324,7 @@ bool p25_engine_tx_prepare(p25_engine_t *e)
 #endif
 		lc.src = e->cfg.unit_id;
 		e->tx_stop = e->tx_ended = false;
+		e->tail_n = e->tail_at = 0;
 		p25_call_tx_begin(&e->tx, e->cfg.tx_nac, &lc, e->cfg.talkaround ? P25_SS_TALKAROUND : P25_SS_UNKNOWN);
 #if CONFIG_P25_AES
 		if (e->cfg.aes)

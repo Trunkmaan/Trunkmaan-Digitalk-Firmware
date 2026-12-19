@@ -6,9 +6,12 @@
 #if CONFIG_NXDN || CONFIG_YSF	// the whole file
 #include <stdint.h>
 #include "board.h"
+#include "air/air_voice.h"
 #include "radio/radio_air.h"
 #include "radio/voice_play.h"
 #include "dmr/ambe/ambeVoice.h"
+
+_Static_assert(AMBE_VOICE_QUEUE <= AIR_VOICE_TAIL_FRAMES, "every frame held at a PTT release goes out");
 
 static volatile bool modem_recording;	// the modem's encoder runs: set by the radio task, read by the provider's
 

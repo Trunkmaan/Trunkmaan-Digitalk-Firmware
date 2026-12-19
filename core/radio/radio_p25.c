@@ -180,6 +180,7 @@ static p25_mem_t *mem;			// while running
 
 #if CONFIG_IMBE
 #define TX_FRAMES	8	// encoded frames held for the engine (160 ms)
+_Static_assert(TX_FRAMES <= P25_ENGINE_TAIL_FRAMES, "every frame held at a PTT release goes out");
 
 // The voice path (imbe/imbeVoice.h) behind the engine's hooks
 static void v_start(const p25_call_t *c, void *ctx) { (void)c; (void)ctx; imbeVoiceRxStart(); }
