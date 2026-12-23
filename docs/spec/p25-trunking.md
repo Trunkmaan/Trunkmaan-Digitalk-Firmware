@@ -159,7 +159,7 @@ one lock).
 |---|---|---|
 | HUNT | tunes the control channel candidates in turn: the programmed ones (`cfg.cc`, first the primary), then the ones learned off air (adjacent sites, secondary channels of this system), from the last one that answered | a candidate decodes and is the system: CONTROL |
 | CONTROL | reads every block; learns identifiers and control channels; follows grants it wants | a grant followed: VOICE. Nothing decoded for 1 s, or the network status names another system: HUNT |
-| VOICE | the conventional call layer plays the call | a terminator, no voice for 1 s, the longest call, another call on the channel, an encrypted call skipped: CONTROL |
+| VOICE | the conventional call layer plays the call | a terminator, no voice for 1 s (3 s once the call gave voice), the longest call, another call on the channel, an encrypted call skipped: CONTROL |
 
 Hunting:
 
@@ -193,8 +193,17 @@ it back (the channel was given to another call), an ALGID other than clear marks
 `P25_FOLLOW_SKIP_ENC`, sends it back and skips that call's grants and updates as above. The engine never plays
 encrypted voice in any case.
 
+**Voice lost.** A call that has given no voice since the tune (a grant to a channel too weak to decode, or a call that
+never starts) is left after the voice-lost time, 1 s. Once an LDU (or, on a two-slot channel, a voice burst) has
+been decoded, the call gets the fade time instead, 3 s: a weak call loses whole LDUs as it fades, and the gap would
+otherwise end the call and drop the listener to the control channel for the rest of it. A header keeps the call but
+does not start the fade time. The terminator still ends the call at once; only a call that ends with its terminator
+lost costs the extra time. The noise reading can't tell a carrier from no signal at the levels where P25 still
+decodes, so the follower goes by the voice decoded, not by the carrier.
+
 Timers (`p25_follow.h`): dwell 600 ms, identity 4 s, control channel lost 1 s, backoff 2 s to 30 s, rejoin 1.5 s,
-voice lost 1 s (`cfg.voice_lost_ms`), longest call 120 s (`cfg.call_max_ms`).
+voice lost 1 s (`cfg.voice_lost_ms`), voice fade 3 s (`cfg.voice_fade_ms`, never below the voice-lost time), longest
+call 120 s (`cfg.call_max_ms`).
 
 **A bad CRC.** A TSDU block whose CRC fails is dropped and counted. With `P25_FOLLOW_BAD_CRC` (the channel's Accept
 invalid CRC) it is taken when the same 12 octets failed among the last four failures (`core/fec/rx_seen.h`): a system
@@ -273,7 +282,7 @@ caller refused, and waits on a busy inbound channel.
 | `iden_set`, `iden[]`: base, spacing, slots, TDMA, transmit offset | `iden_set`, `iden[]` (bandwidth is not used) |
 | `hold_ms` | `sys.hold_s` x 1000 (0: no hold) |
 | `fallback_ms` | none yet: 0, never (the fallback channel is read, not used) |
-| `groups[]`, `voice_lost_ms`, `call_max_ms`, `P25_FOLLOW_NO_UNIT` | none yet |
+| `groups[]`, `voice_lost_ms`, `voice_fade_ms`, `call_max_ms`, `P25_FOLLOW_NO_UNIT` | none yet |
 
 Not used: `sys.roam_dbm`.
 

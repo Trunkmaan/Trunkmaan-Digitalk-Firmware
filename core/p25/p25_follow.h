@@ -31,6 +31,7 @@
 #define P25_FOLLOW_BACKOFF_MAX	30000
 #define P25_FOLLOW_REJOIN_MS	1500	// after a call's terminator, its updates are not followed again for this long
 #define P25_FOLLOW_VOICE_LOST_MS 1000	// defaults for the cfg's 0
+#define P25_FOLLOW_VOICE_FADE_MS 3000	// ... and the voice-lost time once the call gave voice: a weak call's fades
 #define P25_FOLLOW_CALL_MAX_MS	120000
 
 // p25_follow_cfg_t.flags
@@ -87,6 +88,7 @@ typedef struct {
 	const p25_follow_iden_t *iden;	// P25_FOLLOW_IDENS entries when iden_set
 	uint32_t hold_ms;	// after a followed group call, only its talk group is followed for this long; 0 none
 	uint32_t voice_lost_ms;	// no voice for this long on a voice channel: back; 0 default
+	uint32_t voice_fade_ms;	// ... once the call gave voice (not less than voice_lost_ms); 0 default
 	uint32_t call_max_ms;	// on a voice channel at most; 0 default
 	uint32_t fallback_ms;	// no control channel for this long: the fallback hook; 0 never
 	bool phase2;		// the caller receives two-slot (Phase 2) voice channels: their grants are followed
@@ -226,6 +228,7 @@ typedef struct {
 	uint8_t phase;		// in a hunt: dwell, identity wait, backoff
 	bool left_enc;		// left_ch / left_tg is an encrypted call skipped
 	bool tuning;		// a tune was asked: units are of the old channel until p25_follow_retuned
+	bool voiced;		// voice heard on the voice channel since it was tuned: its gaps get the fade time
 	bool have_id;		// the candidate's system identity matched
 	volatile uint8_t seq;	// odd while view is written
 	p25_follow_acc_t acc;

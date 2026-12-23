@@ -644,6 +644,65 @@ static void testFollowPhase2(void)
 #endif
 }
 
+// A call that gave voice rides a fade longer than the voice-lost time (a weak call's gaps), up to the fade time; a call
+// that gave none still ends at the voice-lost time
+static void testFollowFade(void)
+{
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .site = 3 } };
+	static p25_follow_t f;
+	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC, .talk_group = 100, .ncc = 1, .cc = cc };
+	uint8_t b[P25_TSBK_BYTES];
+	p25_follow_view_t v;
+
+	ntunes = 0;
+	now_ms = 1000;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	retune(&f);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	mk_iden(b, P25_OP_IDEN_UP, 1, 0, 851006250, 50);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).idens == 0x0002, "fade: control channel held");
+	cc_alive = true;
+	// Voice, then a gap past the voice-lost time: the call is kept
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 5555);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	retune(&f);
+	unit_duid(&f, P25_DUID_LDU1);
+	run_ms(&f, P25_FOLLOW_VOICE_LOST_MS + 500);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_VOICE && v.voice_lost == 0, "fade: kept past the voice-lost time");
+	unit_duid(&f, P25_DUID_LDU2);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE, "fade: voice back");
+	// A gap past the fade time: back
+	run_ms(&f, P25_FOLLOW_VOICE_FADE_MS - 100);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE, "fade: not yet at %u ms", P25_FOLLOW_VOICE_FADE_MS - 100);
+	run_ms(&f, 200);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL && v.voice_lost == 1, "fade: the fade time ends it");
+	retune(&f);
+	// The next call gives no voice: the voice-lost time, the last call's voice doesn't carry over
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 5556);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE, "fade: the next call followed");
+	retune(&f);
+	run_ms(&f, P25_FOLLOW_VOICE_LOST_MS + 100);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).voice_lost == 2, "fade: no voice, the voice-lost time");
+	retune(&f);
+	// A fade time set below the voice-lost time: the voice-lost time
+	cfg.voice_fade_ms = P25_FOLLOW_VOICE_LOST_MS / 2;
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 5557);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	retune(&f);
+	unit_duid(&f, P25_DUID_LDU1);
+	run_ms(&f, P25_FOLLOW_VOICE_LOST_MS - 100);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE, "fade: a short fade time doesn't cut the voice-lost time");
+	run_ms(&f, 200);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).voice_lost == 3, "fade: ... which still ends it");
+	cc_alive = false;
+	p25_follow_end(&f);
+}
+
 static void testFollowHand(void)
 {
 	static const uint16_t groups[] = { 200 };
@@ -2221,8 +2280,8 @@ static void testAirSystem(void)
 		while (now_ms < 8000 && view(&rig.fol).state == P25_FOLLOW_VOICE)
 			air_run(now_ms + 30, levels[l].cpk, levels[l].sigma);
 		back_ms = now_ms - 7000;
-		// The rest
-		air_run(23000, levels[l].cpk, levels[l].sigma);
+		// The rest, past the fading call's fade time
+		air_run(20000 + P25_FOLLOW_VOICE_FADE_MS + 2000, levels[l].cpk, levels[l].sigma);
 		v = view(&rig.fol);
 		printf("  air, %s: on the control channel %u ms after the terminator; frames %u of %u LDUs (bad frames in the run %u); blocks %u, CRC failed %u; "
 		       "follows %u, encrypted skipped %u, two-slot %u, voice lost %u, packets %u, mfr %u\n", levels[l].what,
@@ -2496,6 +2555,7 @@ int main(void)
 	testBlocks();
 	testChannels();
 	testFollowHand();
+	testFollowFade();
 	testFollowPhase2();
 	testFollowOptions();
 	testAccess();

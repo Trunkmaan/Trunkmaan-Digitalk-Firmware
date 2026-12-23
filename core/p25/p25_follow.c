@@ -33,6 +33,19 @@ static void count(uint16_t *c)
 		(*c)++;
 }
 
+// The voice-lost time, and the longer one a call that gave voice gets for its gaps (a weak call fades)
+static uint32_t voice_lost_ms(const p25_follow_cfg_t *c)
+{
+	return c->voice_lost_ms ? c->voice_lost_ms : P25_FOLLOW_VOICE_LOST_MS;
+}
+
+static uint32_t voice_fade_ms(const p25_follow_cfg_t *c)
+{
+	uint32_t lost = voice_lost_ms(c), fade = c->voice_fade_ms ? c->voice_fade_ms : P25_FOLLOW_VOICE_FADE_MS;
+
+	return fade > lost ? fade : lost;
+}
+
 static void count8(uint8_t *c)
 {
 	if (*c != UINT8_MAX)
@@ -305,6 +318,7 @@ static bool consider(p25_follow_t *f, uint8_t op, bool unit, uint16_t ch, uint16
 	f->view.src = src;
 	f->left_ch = ch;
 	f->t_call = f->t_good = now;
+	f->voiced = false;
 	count(&f->view.follows);
 	tune(f, hz, unit ? P25_FOLLOW_TUNE_UNIT : P25_FOLLOW_TUNE_GROUP, unit ? dst : tg);
 	return true;
@@ -655,6 +669,7 @@ static bool acc_grant(p25_follow_t *f, uint8_t op, const p25_grant_t *g, uint32_
 	f->view.dst = 0;
 	f->left_ch = f->acc.talk_ch = g->ch;
 	f->t_call = f->t_good = now;
+	f->voiced = false;
 	tune(f, rx, P25_FOLLOW_TUNE_TALK, g->tg);
 	return true;
 }
@@ -838,9 +853,10 @@ void p25_follow_retuned(p25_follow_t *f, uint32_t now)
 	f->tuning = false;
 	// Timers run from the moment the receiver is there
 	f->t_state = now;
-	if (f->view.state == P25_FOLLOW_VOICE)
+	if (f->view.state == P25_FOLLOW_VOICE) {
 		f->t_call = f->t_good = now;
-	else if (f->view.state == P25_FOLLOW_CONTROL)
+		f->voiced = false;
+	} else if (f->view.state == P25_FOLLOW_CONTROL)
 		f->t_good = now;
 	view_end(f);
 }
@@ -854,6 +870,13 @@ void p25_follow_tsbk(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 	f->view.unverified = false;	// a block that passed its CRC
 	on_block(f, blk, nac, now);
 	view_end(f);
+}
+
+// Voice on the voice channel: the call goes on, and from now its gaps get the fade time
+static void voice_heard(p25_follow_t *f, uint32_t now)
+{
+	f->voiced = true;
+	f->t_good = now;
 }
 
 void p25_follow_unit(p25_follow_t *f, const p25_rx_unit_t *u, uint32_t now)
@@ -910,10 +933,13 @@ void p25_follow_unit(p25_follow_t *f, const p25_rx_unit_t *u, uint32_t now)
 		break;
 	}
 	case P25_DUID_HDU:
+		if (f->view.state == P25_FOLLOW_VOICE)
+			f->t_good = now;
+		break;
 	case P25_DUID_LDU1:
 	case P25_DUID_LDU2:
 		if (f->view.state == P25_FOLLOW_VOICE)
-			f->t_good = now;
+			voice_heard(f, now);
 		break;
 	case P25_DUID_TDU:
 	case P25_DUID_TDULC:
@@ -957,7 +983,7 @@ void p25_follow_slot(p25_follow_t *f, uint8_t ev, uint32_t src, uint32_t now)
 	view_begin(f);
 	switch (ev) {
 	case P25_FOLLOW_SLOT_VOICE:
-		f->t_good = now;
+		voice_heard(f, now);
 		if (src && !f->view.src)
 			f->view.src = src;
 		break;
@@ -1018,7 +1044,7 @@ void p25_follow_tick(p25_follow_t *f, uint32_t now)
 				f->view.req = P25_REQ_IDLE;
 				leave(f, LEAVE_OTHER, now);
 			}
-		} else if (elapsed(now, f->t_good, c->voice_lost_ms ? c->voice_lost_ms : P25_FOLLOW_VOICE_LOST_MS)) {
+		} else if (elapsed(now, f->t_good, f->voiced ? voice_fade_ms(c) : voice_lost_ms(c))) {
 			count(&f->view.voice_lost);
 			leave(f, LEAVE_OTHER, now);
 		} else if (elapsed(now, f->t_call, c->call_max_ms ? c->call_max_ms : P25_FOLLOW_CALL_MAX_MS)) {
