@@ -52,7 +52,9 @@ typedef struct {
 	volatile uint8_t why;		// p25p2_why_t
 	volatile bool active, enc, unit;
 	bool tried, begun;		// voice_play_begin was called, and took the call (provider's task)
-	bool known;			// the call says whether it is encrypted: no voice plays before
+	bool known;			// the call says whether it is encrypted
+	bool grant_clear;		// the grant didn't say protected: voice plays before the call says, as a Phase 1
+					// late entry's does (a weak call's MAC_PTT and ESS can fail for seconds)
 	uint16_t voice_seen;		// the radio task's
 	uint8_t ends_seen;
 	bool enc_seen;
@@ -87,6 +89,7 @@ typedef struct {
 	uint16_t t_tdma;		// ... when it last moved: hal_millis() in 64 ms steps
 #if P25_P2_RX
 	uint8_t slot;			// the last retune's slot on a two-slot carrier, 0xFF none
+	bool enc;			// ... and whether its grant said protected
 #endif
 } p25_trunk_t;
 _Static_assert(P25_CP_IDEN_MAX == P25_FOLLOW_IDENS, "one identifier plan size");
@@ -529,6 +532,7 @@ static void trunk_tune(uint32_t hz, uint8_t what, uint32_t id, void *ctx)
 	t->id = id;
 #if P25_P2_RX
 	t->slot = t->f.view.slot;	// set before the hook (p25_follow.h)
+	t->enc = t->f.view.enc;		// (the same)
 #endif
 	__atomic_signal_fence(__ATOMIC_SEQ_CST);
 	t->want++;
@@ -630,7 +634,7 @@ static void p2_fields(p25_p2_t *p, const p25p2_call_t *c)
 
 static void p2_play(p25_p2_t *p)
 {
-	if (!p->tried && p->known && !p->enc) {
+	if (!p->tried && !p->enc && (p->known || p->grant_clear)) {
 		p->tried = true;
 		p->begun = voice_play_begin();
 	}
@@ -647,7 +651,14 @@ static void p2_start(const p25p2_call_t *c, void *ctx)
 
 static void p2_update(const p25p2_call_t *c, void *ctx)
 {
-	p2_fields(ctx, c);
+	p25_p2_t *p = ctx;
+
+	p2_fields(p, c);
+	if (p->begun && p->enc) {
+		// Taken as clear on its grant, the call says otherwise: silent from here (tried: not begun again)
+		voice_play_end();
+		p->begun = false;
+	}
 }
 
 static void p2_voice(const uint8_t frame[P25P2_VOICE_BYTES], uint8_t errs, void *ctx)
@@ -656,7 +667,7 @@ static void p2_voice(const uint8_t frame[P25P2_VOICE_BYTES], uint8_t errs, void 
 
 	(void)errs;	// the voice path's FEC judges the frame again
 	p2_play(p);
-	if (p->begun)
+	if (p->begun && !p->enc)
 		voice_play_frame(frame);
 }
 
@@ -684,8 +695,8 @@ static const air_session_ops_t p2_ops = { NULL, NULL };	// receive only
 
 // Radio task: the Phase 1 engine and voice path stop for a Phase 2 voice channel (stopped already when coming from
 // another: from_p2), the slot's receiver opens there with the system's identity (its scrambler's seed) as the control
-// channel gave it. cfg: the engine's set-up, kept for its start after
-static void p2_open(p25_mem_t *m, uint8_t slot, const p25_engine_cfg_t *cfg, bool from_p2)
+// channel gave it. grant_clear: the grant did not say protected. cfg: the engine's set-up, kept for its start after
+static void p2_open(p25_mem_t *m, uint8_t slot, bool grant_clear, const p25_engine_cfg_t *cfg, bool from_p2)
 {
 	p25_p2_t *p = &m->p2;
 	p25_engine_hooks_t hooks;
@@ -709,6 +720,7 @@ static void p2_open(p25_mem_t *m, uint8_t slot, const p25_engine_cfg_t *cfg, boo
 	memset(p, 0, sizeof *p);	// (over the engine)
 	p->cfg = *cfg;
 	p->hooks = hooks;
+	p->grant_clear = grant_clear;
 	p25p2_rx_init(&p->rx, &p2_sink, p);
 	p->rx.stats = p2_total;
 	p->voice_seen = p2_total.voice;
@@ -846,6 +858,7 @@ static void trunk_service(p25_mem_t *m)
 #if P25_P2_RX
 		// A call on a two-slot carrier: its slot's receiver instead of the Phase 1 engine, opened after the tune
 		uint8_t slot = t->what == P25_FOLLOW_TUNE_GROUP || t->what == P25_FOLLOW_TUNE_UNIT ? t->slot : 0xFF;
+		bool grant_clear = !t->enc;
 		bool was_p2 = p2_on;
 
 		if (was_p2)
@@ -861,7 +874,7 @@ static void trunk_service(p25_mem_t *m)
 		stats.trunk_retunes++;
 #if P25_P2_RX
 		if (slot != 0xFF) {
-			p2_open(m, slot, &c, was_p2);
+			p2_open(m, slot, grant_clear, &c, was_p2);
 		} else if (was_p2) {
 			p1_again(m, &c);
 		} else

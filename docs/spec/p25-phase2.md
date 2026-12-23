@@ -194,7 +194,7 @@ of these hold; otherwise the grant is refused and the reason shows in the view (
 | Step | What happens |
 |---|---|
 | Grant | The follower gives the slot (`view.slot`) with the tune. The radio task ends the Phase 1 engine and voice path, then opens `p25p2_rx` on the slot in their memory (below), keeping the engine's set-up for its restart, with the WACN, system ID and NAC the control channel gave (NULL when any is unknown: the engine waits for a network status broadcast), an air session on `p25p2_air_mode` and the DMR voice playback (`core/radio/voice_play.c`, shared with NXDN) |
-| Call | The engine's hooks run in the provider's task and leave news for the radio task, which feeds the follower (`p25_follow_slot`: voice, encrypted, end). Voice plays only once the call's ALGID or service options are known and clear |
+| Call | The engine's hooks run in the provider's task and leave news for the radio task, which feeds the follower (`p25_follow_slot`: voice, encrypted, end). Voice plays once the call's ALGID or service options are known and clear, or at once when its grant did not say protected, as a Phase 1 late entry's does: a weak call's MAC_PTT, MAC_ACTIVE and ESS can fail for seconds while its voice decodes, and each loss of signal starts the call again without them. A call taken as clear that turns out encrypted is silent from then on |
 | Return | Leaving the slot (the call's end, the follower's timers, another grant) closes the engine and the playback, adds its calls and voice frames to `p25.rx_calls`, `p25.voice`, `p25.voice_bad`, then starts the Phase 1 voice path and engine again on the control channel |
 
 Memory. The slot's receiver shares P25's memory with the Phase 1 engine and voice path (`p25_mem_t`), so the engine's

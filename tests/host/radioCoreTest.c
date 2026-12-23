@@ -9322,6 +9322,7 @@ static struct {
 	uint8_t ess[P25P2_ESS_HEX + P25P2_ESS_PAR], ess_n;
 	uint32_t rng;
 	uint16_t frames;		// voice frames sent
+	bool garbled;			// the call's MAC_PTT, MAC_ACTIVE and ESS fail (a weak call): only its voice is read
 } p2s;
 
 static uint8_t p2_rand(void)
@@ -9405,11 +9406,15 @@ static void p2_burst(uint8_t pos)
 			p25p2_voice_put(b, n, frame);
 			p2s.frames++;
 		}
+		uint8_t junk[P25P2_ESS_HEX + P25P2_ESS_PAR];
+
+		for (unsigned i = 0; i < sizeof junk; i++)
+			junk[i] = p2_rand() & 0x3Fu;
 		if (type == P2_V4) {
-			p25p2_ess_b_put(b, p2s.ess + P25P2_ESS_B_HEX * (p2s.ess_n & 3));
+			p25p2_ess_b_put(b, (p2s.garbled ? junk : p2s.ess) + P25P2_ESS_B_HEX * (p2s.ess_n & 3));
 			p2s.ess_n++;
 		} else {
-			p25p2_ess_a_put(b, p2s.ess + P25P2_ESS_HEX);
+			p25p2_ess_a_put(b, (p2s.garbled ? junk : p2s.ess) + P25P2_ESS_HEX);
 			p2s.ess_n = 0;
 		}
 		p25p2_scramble(b, p2s.seed, pos, false);
@@ -9420,6 +9425,8 @@ static void p2_burst(uint8_t pos)
 
 		p2_pdu(pdu, type);
 		p25p2_pdu_crc_set(pdu, !sacch);
+		if (p2s.garbled && (type == P2_PTT || type == P2_ACTIVE))
+			pdu[1] ^= 0xFFu;	// its CRC fails
 		p25p2_oemi_encode(b, !sacch, pdu);
 		if (!sacch)
 			for (uint16_t i = 0; i < 21; i++)
@@ -9568,13 +9575,62 @@ static void test_p25_phase2(void)
 		radio_p25_stats(&s1);
 		CHECK(hw.rx_hz == TS_P2 && v->trunk == RADIO_P25_TRUNK_VOICE && s1.trunk_retunes == s0.trunk_retunes);
 	}
-	// Leaving the channel on the voice channel: the receiver closes with the rest
+	// Leaving the channel on the voice channel: the receiver closes with the rest. (Its grant didn't say protected and
+	// the radio came in after its MAC_PTT: what went ahead of its ESS played, a superframe at most)
 	req(RREQ_ZONE_POS, 0);
 	CHECK(!radio_p25_running() && v->trunk == RADIO_P25_TRUNK_OFF && fair[0].open == false);
 	ambeVoiceGetStats(&as);
-	CHECK(as.rx_in == 0);
+	CHECK(as.rx_in <= 24);
 	site.grant_tg = 0;
 	p2s.sfs = 0;
+
+	// A weak call joined late: its MAC_PTT went before, its ESS and MAC_ACTIVE fail, only its voice is read. A grant
+	// that doesn't say protected lets that voice play, as a Phase 1 late entry's does
+	req(RREQ_ZONE_POS, 2);
+	run(1500);
+	ambeVoiceResetStats();
+	p2_call(0, P25_ALGID_CLEAR, 30);
+	p2s.sf_n = 1;
+	p2s.garbled = true;
+	site.grant_tg = 201;
+	site.grant_ch = 0x3018;
+	site.grant_enc = false;
+	run(1500);
+	ambeVoiceGetStats(&as);
+	CHECK(hw.rx_hz == TS_P2 && v->trunk == RADIO_P25_TRUNK_VOICE && (v->flags & RADIO_P25_PLAYED));
+	CHECK(!(v->flags & RADIO_P25_ENC) && as.rx_in > 0);
+	site.grant_tg = 0;
+	p2s.sfs = 0;
+	run(4500);
+	CHECK(hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL);
+	// ... a grant that says protected doesn't: nothing plays before the call says what it is
+	ambeVoiceResetStats();
+	p2_call(0, P25_ALGID_CLEAR, 30);
+	p2s.sf_n = 1;
+	site.grant_tg = 201;
+	site.grant_enc = true;
+	run(1500);
+	ambeVoiceGetStats(&as);
+	CHECK(hw.rx_hz == TS_P2 && v->trunk == RADIO_P25_TRUNK_VOICE && !(v->flags & RADIO_P25_PLAYED) && as.rx_in == 0);
+	site.grant_tg = 0;
+	site.grant_enc = false;
+	p2s.sfs = 0;
+	run(4500);
+	CHECK(hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL);
+	// An encrypted call on a grant that doesn't say so, joined late: played as clear until its ESS says otherwise,
+	// within a superframe, then silent and shown encrypted
+	ambeVoiceResetStats();
+	p2_call(0, 0x84, 30);
+	p2s.sf_n = 1;
+	p2s.garbled = false;
+	site.grant_tg = 201;
+	run(1500);
+	ambeVoiceGetStats(&as);
+	CHECK(hw.rx_hz == TS_P2 && v->trunk == RADIO_P25_TRUNK_VOICE && (v->flags & RADIO_P25_ENC));
+	CHECK(!(v->flags & RADIO_P25_PLAYED) && v->p2 == RADIO_P25_P2_ENCRYPTED && as.rx_in <= 24);
+	site.grant_tg = 0;
+	p2s.sfs = 0;
+	req(RREQ_ZONE_POS, 0);
 
 	// A board whose air interface can't receive Phase 2: the grant is skipped, and the home screen says so
 	air_fit6000 = 0;
